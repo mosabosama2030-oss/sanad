@@ -49,6 +49,9 @@ interface ChatMessageDao {
     @Query("SELECT * FROM ChatMessage WHERE chatId = :chatId")
     suspend fun getMessagesForModel(chatId: Long): List<ChatMessage>
 
+    /** Every message in the app, used to build the local search index. */
+    @Query("SELECT * FROM ChatMessage") suspend fun getAllMessages(): List<ChatMessage>
+
     @Insert
     suspend fun insertMessage(message: ChatMessage)
 

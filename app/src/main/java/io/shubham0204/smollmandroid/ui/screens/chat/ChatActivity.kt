@@ -51,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -72,6 +73,7 @@ import compose.icons.FeatherIcons
 import compose.icons.feathericons.Menu
 import compose.icons.feathericons.MoreVertical
 import io.shubham0204.smollmandroid.R
+import io.shubham0204.smollmandroid.llm.SpeechOutput
 import io.shubham0204.smollmandroid.data.Chat
 import io.shubham0204.smollmandroid.data.Task
 import io.shubham0204.smollmandroid.ui.components.AppBarTitleText
@@ -321,6 +323,9 @@ fun ChatActivityScreenUI(
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val appContext = LocalContext.current.applicationContext
+    val speechOutput = remember { SpeechOutput(appContext) }
+    DisposableEffect(Unit) { onDispose { speechOutput.shutdown() } }
     SmolLMAndroidTheme {
         ModalNavigationDrawer(
             drawerState = drawerState,
@@ -401,6 +406,12 @@ fun ChatActivityScreenUI(
                                         )
                                     },
                                     onBenchmarkModelClick = { onBenchmarkModelClick() },
+                                    onSpeakLastResponseClick = {
+                                        uiState.messages
+                                            .lastOrNull { !it.isUserMessage }
+                                            ?.message
+                                            ?.let { speechOutput.speak(it) }
+                                    },
                                     onEvent = onEvent,
                                 )
                             }

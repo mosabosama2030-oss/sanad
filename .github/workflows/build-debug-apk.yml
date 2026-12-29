@@ -8,13 +8,13 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   apk:
     name: Debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - name: Checkout with llama.cpp submodules
         uses: actions/checkout@v5
@@ -31,16 +31,27 @@ jobs:
       - name: Install NDK, CMake and SDK platform
         run: |
           SM="$(command -v sdkmanager || find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -1)"
-          echo "sdkmanager: $SM"
           yes | "$SM" --licenses > /dev/null 2>&1 || true
           "$SM" --install "ndk;27.2.12479018" "cmake;3.22.1" || echo "NDK/CMake preinstall failed; Gradle will fetch them"
           "$SM" --install "platforms;android-37" || "$SM" --install "platforms;android-37.2" || echo "SDK platform will be fetched by Gradle"
 
-      - name: Build debug APK (arm64-v8a)
+      - name: Set sanad app id and label
+        run: |
+          sed -i 's/applicationId = "io.shubham0204.smollmandroid"/applicationId = "com.sanad.chat"/' app/build.gradle.kts
+          echo "--- applicationId now:"
+          grep -n 'applicationId' app/build.gradle.kts
+          STRINGS=app/src/main/res/values/strings.xml
+          if [ -f "$STRINGS" ]; then
+            sed -i 's#<string name="app_name">[^<]*</string>#<string name="app_name">Sanad</string>#' "$STRINGS"
+            echo "--- app_name now:"
+            grep -n 'app_name' "$STRINGS" || true
+          fi
+
+      - name: Build debug APK (all ABIs)
         run: |
           set -o pipefail
           chmod +x gradlew
-          ./gradlew :app:assembleDebug -Pandroid.injected.build.abi=arm64-v8a --no-daemon --stacktrace 2>&1 | tail -120
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace 2>&1 | tail -120
 
       - name: Collect APK
         run: |
@@ -48,9 +59,36 @@ jobs:
           find app/build -name "*.apk" -exec cp {} out/ \;
           ls -lh out/
 
-      - name: Upload APK
+      - name: Inspect APK
+        run: |
+          APK="$(ls out/*.apk | head -1)"
+          echo "file: $APK"
+          ls -l "$APK"
+          echo "--- zip test"
+          unzip -t "$APK" | tail -2
+          echo "--- native ABIs in the APK"
+          unzip -l "$APK" | awk '{print $4}' | grep '^lib/' | cut -d/ -f2 | sort -u
+          echo "--- manifest"
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          echo "build-tools: $BT"
+          "$BT/aapt2" dump badging "$APK" 2>/dev/null | head -8
+          echo "--- signature"
+          "$BT/apksigner" verify --print-certs "$APK" | head -6
+
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: sanad-debug-apk
           path: out/*.apk
           if-no-files-found: error
+
+      - name: Publish direct download
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete sanad-debug --yes --cleanup-tag >/dev/null 2>&1 || true
+          gh release create sanad-debug out/app-debug.apk \
+            --title "sanad debug APK" \
+            --notes "Debug build from ${GITHUB_SHA}. Install: open the APK link on the phone and allow install from unknown sources." \
+            --prerelease

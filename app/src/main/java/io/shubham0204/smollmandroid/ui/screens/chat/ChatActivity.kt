@@ -52,9 +52,12 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -75,6 +78,8 @@ import compose.icons.feathericons.MoreVertical
 import io.shubham0204.smollmandroid.R
 import io.shubham0204.smollmandroid.llm.SpeechOutput
 import io.shubham0204.smollmandroid.data.Chat
+import io.shubham0204.smollmandroid.data.DEFAULT_VOICE_MODE_ENABLED
+import io.shubham0204.smollmandroid.data.KEY_VOICE_MODE_ENABLED
 import io.shubham0204.smollmandroid.data.Task
 import io.shubham0204.smollmandroid.ui.components.AppBarTitleText
 import io.shubham0204.smollmandroid.ui.components.MediumLabelText
@@ -326,6 +331,54 @@ fun ChatActivityScreenUI(
     val appContext = LocalContext.current.applicationContext
     val speechOutput = remember { SpeechOutput(appContext) }
     DisposableEffect(Unit) { onDispose { speechOutput.shutdown() } }
+
+    // Voice mode lives in the same preferences file the rest of the app uses, so the switch
+    // survives a restart without any extra plumbing.
+    val appPreferences =
+        remember {
+            appContext.getSharedPreferences(
+                appContext.getString(R.string.app_name),
+                android.content.Context.MODE_PRIVATE,
+            )
+        }
+    var voiceModeEnabled by
+        remember {
+            mutableStateOf(
+                appPreferences.getBoolean(KEY_VOICE_MODE_ENABLED, DEFAULT_VOICE_MODE_ENABLED)
+            )
+        }
+    // Replies already on screen when the chat opens are not read out; only new ones are.
+    var lastSpokenMessageId by
+        remember {
+            mutableStateOf(uiState.messages.lastOrNull { !it.isUserMessage }?.id ?: 0L)
+        }
+    val lastReply = uiState.messages.lastOrNull { !it.isUserMessage }
+    val asrAvailable = uiState.audioTranscriptionUIState.isAvailable
+
+    // Stop reading out loud the moment a new answer starts being generated.
+    LaunchedEffect(uiState.isGeneratingResponse) {
+        if (uiState.isGeneratingResponse) speechOutput.stop()
+    }
+
+    // Voice mode: read each finished reply out loud, then listen for the next question. The
+    // listening half only runs when speech-to-text is switched on in the app's ASR settings.
+    LaunchedEffect(lastReply?.id, uiState.isGeneratingResponse, voiceModeEnabled) {
+        val reply = lastReply ?: return@LaunchedEffect
+        if (!voiceModeEnabled || uiState.isGeneratingResponse) return@LaunchedEffect
+        if (reply.id == lastSpokenMessageId || reply.message.isBlank()) return@LaunchedEffect
+        lastSpokenMessageId = reply.id
+        speechOutput.speak(reply.message) {
+            if (!asrAvailable) return@speak
+            onEvent(
+                ChatScreenUIEvent.ChatEvents.StartAudioTranscription { transcription ->
+                    onEvent(ChatScreenUIEvent.ChatEvents.StopAudioTranscription)
+                    if (transcription.isNotBlank()) {
+                        onEvent(ChatScreenUIEvent.ChatEvents.SendUserQuery(transcription))
+                    }
+                },
+            )
+        }
+    }
     SmolLMAndroidTheme {
         ModalNavigationDrawer(
             drawerState = drawerState,
@@ -411,6 +464,16 @@ fun ChatActivityScreenUI(
                                             .lastOrNull { !it.isUserMessage }
                                             ?.message
                                             ?.let { speechOutput.speak(it) }
+                                    },
+                                    isVoiceModeEnabled = voiceModeEnabled,
+                                    onToggleVoiceMode = {
+                                        val next = !voiceModeEnabled
+                                        voiceModeEnabled = next
+                                        if (!next) speechOutput.stop()
+                                        appPreferences
+                                            .edit()
+                                            .putBoolean(KEY_VOICE_MODE_ENABLED, next)
+                                            .apply()
                                     },
                                     onEvent = onEvent,
                                 )

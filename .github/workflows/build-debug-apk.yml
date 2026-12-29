@@ -5,11 +5,13 @@ on:
     branches: [main]
     paths-ignore:
       - 'docs/**'
+      - 'training/**'
       - '*.md'
   pull_request:
     branches: [main]
     paths-ignore:
       - 'docs/**'
+      - 'training/**'
       - '*.md'
   workflow_dispatch:
 

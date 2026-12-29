@@ -42,6 +42,14 @@ class LLMInference {
     // length of context window consumed during the conversation
     int _nCtxUsed = 0;
 
+    // The tokens currently held in the KV cache, in order. The next turn compares the new
+    // prompt against this and re-decodes only the part that is actually new, instead of
+    // throwing the cache away and re-reading the whole conversation every time.
+    std::vector<llama_token> _cachedTokens;
+    // Explicit positions for the batch. llama.cpp needs them whenever we decode a suffix
+    // that does not start at position 0.
+    std::vector<llama_pos> _batchPos;
+
     bool _isValidUtf8(const char* response);
 
   public:

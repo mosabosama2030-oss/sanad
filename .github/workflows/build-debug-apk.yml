@@ -53,9 +53,16 @@ jobs:
 
       - name: Build debug APK for ${{ matrix.abi }}
         run: |
-          set -o pipefail
           chmod +x gradlew
-          ./gradlew :app:assembleDebug -Pandroid.injected.build.abi=${{ matrix.abi }} --no-daemon --stacktrace 2>&1 | tail -80
+          set +e
+          ./gradlew :app:assembleDebug -Pandroid.injected.build.abi=${{ matrix.abi }} --no-daemon > /tmp/build.log 2>&1
+          STATUS=$?
+          set -e
+          echo "--- compiler errors"
+          grep -E "^e: |error:|FAILURE:|What went wrong" /tmp/build.log | head -40 || true
+          echo "--- last lines"
+          tail -15 /tmp/build.log
+          exit $STATUS
 
       - name: Collect APK
         run: |

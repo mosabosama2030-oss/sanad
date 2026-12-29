@@ -30,6 +30,13 @@ jobs:
     name: APK ${{ matrix.abi }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      # One stable key for every build. A fresh debug keystore per runner means each APK has a
+      # different signature, so a new build cannot install over an older one and some OEM
+      # installers report exactly that as "package invalid".
+      RELEASE_KEYSTORE_PASSWORD: sanadrelease
+      RELEASE_KEYSTORE_ALIAS: sanad
+      RELEASE_KEY_PASSWORD: sanadrelease
     # The release variant is an extra: if it fails, the debug APKs must still publish.
     continue-on-error: ${{ matrix.abi == 'release' }}
     strategy:
@@ -83,6 +90,21 @@ jobs:
               "\n"
           )
           source = source.replace("android {", "android {\n" + block, 1)
+          # One shared keystore for every variant, so builds can install over each other.
+          source = source.replace('storeFile = file("../keystore.jks")',
+                                  'storeFile = file("../keystore.p12")')
+          source = source.replace('storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")',
+                                  'storePassword = "sanadrelease"')
+          source = source.replace('keyAlias = System.getenv("RELEASE_KEYSTORE_ALIAS")',
+                                  'keyAlias = "sanad"')
+          source = source.replace('keyPassword = System.getenv("RELEASE_KEY_PASSWORD")',
+                                  'keyPassword = "sanadrelease"')
+          if "signingConfig = signingConfigs.getByName(\"release\")" not in source.split("buildTypes {")[1][:200]:
+              source = source.replace(
+                  "buildTypes {",
+                  "buildTypes {\n        getByName(\"debug\") {\n            signingConfig = signingConfigs.getByName(\"release\")\n        }",
+                  1,
+              )
           open(path, "w").write(source)
           print("--- signing schemes enabled")
           PYEOF
@@ -101,16 +123,15 @@ jobs:
             grep -n 'app_name' "$STRINGS" || true
           fi
 
-      - name: Create a signing key for the release variant
-        if: matrix.abi == 'release'
+      - name: Build the shared signing keystore
         run: |
-          keytool -genkeypair -v \
-            -keystore keystore.jks \
-            -alias sanad \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass sanadrelease -keypass sanadrelease \
-            -dname "CN=Sanad, O=Sanad, C=EG"
-          ls -l keystore.jks
+          openssl pkcs12 -export \
+            -inkey signing/sanad-key.pem \
+            -in signing/sanad-cert.pem \
+            -out keystore.p12 \
+            -name sanad \
+            -passout pass:sanadrelease
+          ls -l keystore.p12
 
       - name: Build debug APK for ${{ matrix.abi }}
         env:

@@ -20,6 +20,10 @@ const val KEY_GLOBAL_N_GPU_LAYERS = "global_chat_n_gpu_layers"
 const val KEY_GLOBAL_ENABLE_CPU_INFERENCE = "global_chat_enable_cpu_inference"
 const val KEY_HAS_SEEN_ONBOARDING = "has_seen_onboarding"
 
+/** Voice mode: read every reply out loud, then listen for the next question. */
+const val KEY_VOICE_MODE_ENABLED = "voice_mode_enabled"
+const val DEFAULT_VOICE_MODE_ENABLED = false
+
 const val DEFAULT_GLOBAL_SYSTEM_PROMPT = SANAD_SYSTEM_PROMPT
 const val DEFAULT_GLOBAL_MIN_P = 0.05f
 const val DEFAULT_GLOBAL_TEMPERATURE = 0.7f

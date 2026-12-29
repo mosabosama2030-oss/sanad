@@ -22,6 +22,7 @@ import io.shubham0204.smollmandroid.data.AppDB
 import io.shubham0204.smollmandroid.data.Chat
 import io.shubham0204.smollmandroid.data.ChatMessage
 import io.shubham0204.smollmandroid.data.SANAD_KEEP_RECENT_MESSAGES
+import io.shubham0204.smollmandroid.data.SANAD_SUMMARY_INSTRUCTION
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +40,9 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.measureTime
 
 private const val LOGTAG = "[SmolLMManager-Kt]"
+
+/** How much of the older conversation is handed to the model for the recap, in characters. */
+private const val MAX_SUMMARY_INPUT_CHARS = 2000
 private val LOGD: (String) -> Unit = { Log.d(LOGTAG, it) }
 
 @Single
@@ -56,6 +60,10 @@ class SmolLMManager(private val appDB: AppDB) {
 
     @Volatile
     private var chat: Chat? = null
+
+    // Recaps written by the model itself, keyed by chat and by how many older messages they
+    // cover, so the same recap is never generated twice in one session.
+    private val summaries = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     // Use java.util.concurrent.atomic for better thread safety
     val isInstanceLoaded = AtomicBoolean(false)
@@ -106,14 +114,19 @@ class SmolLMManager(private val appDB: AppDB) {
                                 storedMessages
                             }
                         val earlierMessages = storedMessages.dropLast(keptMessages.size)
-                        val systemPrompt =
+                        // A recap the model writes itself, instead of a digest of quoted lines.
+                        // Costs one short generation the first time a long chat is opened, and is
+                        // cached for the rest of the session.
+                        val earlierNote =
                             if (earlierMessages.isEmpty()) {
-                                chat.systemPrompt
+                                ""
                             } else {
-                                listOf(chat.systemPrompt, buildEarlierContextNote(earlierMessages))
-                                    .filter { it.isNotBlank() }
-                                    .joinToString("\n\n")
+                                summarizeEarlier(chat.id, earlierMessages)
                             }
+                        val systemPrompt =
+                            listOf(chat.systemPrompt, earlierNote)
+                                .filter { it.isNotBlank() }
+                                .joinToString("\n\n")
 
                         if (systemPrompt.isNotEmpty()) {
                             instance.addSystemPrompt(systemPrompt)
@@ -147,6 +160,43 @@ class SmolLMManager(private val appDB: AppDB) {
             } catch (e: Exception) {
                 onError(e)
             }
+        }
+    }
+
+    /**
+     * Asks the model to write the recap that stands in for the turns that no longer fit in the
+     * context window. The recap is generated with the same loaded model, in a clean context, and
+     * the conversation is restored afterwards. If generation fails for any reason the plain digest
+     * is used instead, so a long chat always gets continuity rather than an error.
+     */
+    private fun summarizeEarlier(chatId: Long, earlierMessages: List<ChatMessage>): String {
+        val cacheKey = "$chatId:${earlierMessages.size}"
+        summaries[cacheKey]?.let { return it }
+        val transcript =
+            earlierMessages.joinToString("\n") { message ->
+                (if (message.isUserMessage) "المستخدم: " else "سند: ") + message.message.trim()
+            }
+        val fallback = buildEarlierContextNote(earlierMessages)
+        return try {
+            instance.clearMessages()
+            instance.addSystemPrompt(SANAD_SUMMARY_INSTRUCTION)
+            val summary = instance.getResponse(transcript.takeLast(MAX_SUMMARY_INPUT_CHARS)).trim()
+            instance.clearMessages()
+            if (summary.isBlank()) {
+                fallback
+            } else {
+                val note = "ملخص اللي فات من المحادثة (كتبه الموديل):\n" + summary
+                summaries[cacheKey] = note
+                note
+            }
+        } catch (e: Exception) {
+            LOGD("Summary generation failed, falling back to the digest: ${e.message}")
+            try {
+                instance.clearMessages()
+            } catch (ignored: Exception) {
+                LOGD("Could not clear the context after a failed summary")
+            }
+            fallback
         }
     }
 

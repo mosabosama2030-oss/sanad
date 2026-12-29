@@ -70,6 +70,7 @@ fun ChatMoreOptionsBottomSheet(
     showRAMUsageLabel: Boolean,
     onEditChatSettingsClick: () -> Unit,
     onBenchmarkModelClick: () -> Unit,
+    onSpeakLastResponseClick: () -> Unit = {},
     onEvent: (ChatScreenUIEvent) -> Unit,
 ) {
     val createFileLauncher =
@@ -119,6 +120,11 @@ fun ChatMoreOptionsBottomSheet(
                         ChatScreenUIEvent.DialogEvents.ToggleSelectModelListDialog(visible = true),
                     )
                 }
+                BottomSheetMenuItem(
+                    icon = FeatherIcons.Volume2,
+                    text = "اسمع آخر رد",
+                    onClick = onSpeakLastResponseClick,
+                )
                 BottomSheetMenuItem(
                     icon = FeatherIcons.Zap,
                     text = stringResource(R.string.chat_options_benchmark_model),

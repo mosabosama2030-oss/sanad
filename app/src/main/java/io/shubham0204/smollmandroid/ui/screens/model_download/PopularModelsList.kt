@@ -80,6 +80,18 @@ fun getPopularModel(index: Int?): LLMModel? = if (index != null) popularModelsLi
  */
 private val popularModelsList =
     listOf(
+        // The model sanad is built around: 4B, Q4_K_M, about 2.5 GB, which fits an 8 GB phone
+        // and is the smallest size that still speaks Egyptian Arabic well.
+        LLMModel(
+            name = "Qwen3 4B Instruct 2507 Q4_K_M (recommended)",
+            url =
+                "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+        ),
+        LLMModel(
+            name = "Qwen3 4B Instruct 2507 Q5_K_M (better, ~2.9 GB)",
+            url =
+                "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q5_K_M.gguf",
+        ),
         LLMModel(
             name = "SmolLM2 360M Instruct GGUF",
             url =

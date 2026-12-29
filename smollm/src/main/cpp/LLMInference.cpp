@@ -227,6 +227,16 @@ LLMInference::startCompletion(const char *query) {
         }
     }
 
+    // Safety net: the cache we are about to build on must really hold exactly the shared
+    // tokens. If the memory disagrees, throw it away and pay the full prompt once.
+    if (shared > 0 &&
+        (size_t) (llama_memory_seq_pos_max(llama_get_memory(_ctx), 0) + 1) != shared) {
+        LOGe("KV cache and token list disagree, clearing the cache");
+        llama_memory_clear(llama_get_memory(_ctx), false);
+        _cachedTokens.clear();
+        shared = 0;
+    }
+
     // create a llama_batch containing a single sequence
     // see llama_batch_init for more details
     delete _batch;

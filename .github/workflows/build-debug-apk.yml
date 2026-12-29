@@ -30,12 +30,14 @@ jobs:
     name: APK ${{ matrix.abi }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # The release variant is an extra: if it fails, the debug APKs must still publish.
+    continue-on-error: ${{ matrix.abi == 'release' }}
     strategy:
       fail-fast: false
       matrix:
         # "universal" is the same build without an ABI filter: one APK that carries every ABI.
         # It is the fallback for phones whose installer refuses the per-ABI file.
-        abi: [x86_64, x86, arm64-v8a, armeabi-v7a, universal]
+        abi: [x86_64, x86, arm64-v8a, armeabi-v7a, universal, release]
     steps:
       - name: Checkout with llama.cpp submodules
         uses: actions/checkout@v5
@@ -65,6 +67,9 @@ jobs:
           if "enableV1Signing" in source:
               print("--- signing schemes already set")
               sys.exit(0)
+          # The release variant exists only to give the phone a normal, non-debuggable APK.
+          # R8 stays off so nothing a debug build kept gets stripped.
+          source = source.replace("isMinifyEnabled = true", "isMinifyEnabled = false")
           block = (
               "    signingConfigs {\n"
               "        getByName(\"debug\") {\n"
@@ -96,16 +101,36 @@ jobs:
             grep -n 'app_name' "$STRINGS" || true
           fi
 
+      - name: Create a signing key for the release variant
+        if: matrix.abi == 'release'
+        run: |
+          keytool -genkeypair -v \
+            -keystore keystore.jks \
+            -alias sanad \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass sanadrelease -keypass sanadrelease \
+            -dname "CN=Sanad, O=Sanad, C=EG"
+          ls -l keystore.jks
+
       - name: Build debug APK for ${{ matrix.abi }}
+        env:
+          RELEASE_KEYSTORE_PASSWORD: sanadrelease
+          RELEASE_KEYSTORE_ALIAS: sanad
+          RELEASE_KEY_PASSWORD: sanadrelease
         run: |
           chmod +x gradlew
           set +e
           if [ "${{ matrix.abi }}" = "universal" ]; then
+            TASK=":app:assembleDebug"
+            ABI_FLAG=""
+          elif [ "${{ matrix.abi }}" = "release" ]; then
+            TASK=":app:assembleRelease"
             ABI_FLAG=""
           else
+            TASK=":app:assembleDebug"
             ABI_FLAG="-Pandroid.injected.build.abi=${{ matrix.abi }}"
           fi
-          ./gradlew :app:assembleDebug $ABI_FLAG --no-daemon > /tmp/build.log 2>&1
+          ./gradlew $TASK $ABI_FLAG --no-daemon > /tmp/build.log 2>&1
           STATUS=$?
           set -e
           echo "--- compiler errors"
@@ -117,12 +142,20 @@ jobs:
       - name: Collect APK
         run: |
           mkdir -p out
-          find app/build -name "*.apk" -exec cp {} "out/sanad-${{ matrix.abi }}-debug.apk" \;
+          if [ "${{ matrix.abi }}" = "release" ]; then
+            cp app/build/outputs/apk/release/*.apk out/sanad-release.apk
+          else
+            find app/build/outputs/apk/debug -name "*.apk" -exec cp {} "out/sanad-${{ matrix.abi }}-debug.apk" \;
+          fi
           ls -lh out/
 
       - name: Inspect APK
         run: |
-          APK="out/sanad-${{ matrix.abi }}-debug.apk"
+          if [ "${{ matrix.abi }}" = "release" ]; then
+            APK="out/sanad-release.apk"
+          else
+            APK="out/sanad-${{ matrix.abi }}-debug.apk"
+          fi
           ls -l "$APK"
           echo "--- zip test"
           unzip -t "$APK" | tail -1

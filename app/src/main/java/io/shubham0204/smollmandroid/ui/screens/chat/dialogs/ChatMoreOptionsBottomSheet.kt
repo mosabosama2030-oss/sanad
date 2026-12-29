@@ -41,6 +41,7 @@ import compose.icons.feathericons.Layout
 import compose.icons.feathericons.Package
 import compose.icons.feathericons.Settings
 import compose.icons.feathericons.Upload
+import compose.icons.feathericons.Volume2
 import compose.icons.feathericons.XCircle
 import compose.icons.feathericons.Zap
 import io.shubham0204.smollmandroid.R

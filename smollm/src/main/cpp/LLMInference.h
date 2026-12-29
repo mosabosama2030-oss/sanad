@@ -47,7 +47,7 @@ class LLMInference {
   public:
     void loadModel(const char* modelPath, float minP, float temperature, bool storeChats, long contextSize,
                    const char* chatTemplate, int nThreads, bool useMmap, bool useMlock, int nGpuLayers,
-                   bool enableCpuInference);
+                   bool enableCpuInference, float topP, int repeatLastN, float repeatPenalty);
 
     std::string benchModel(int pp, int tg, int pl, int nr);
 

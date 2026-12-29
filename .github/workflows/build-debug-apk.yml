@@ -56,31 +56,39 @@ jobs:
           "$SM" --install "ndk;27.2.12479018" "cmake;3.22.1" || echo "NDK/CMake preinstall failed; Gradle will fetch them"
           "$SM" --install "platforms;android-37" || "$SM" --install "platforms;android-37.2" || echo "SDK platform will be fetched by Gradle"
 
-      - name: Set sanad app id and label
+      - name: Write the signing patch script
+        run: |
+          cat > tools_patch_signing.py <<'PYEOF'
+          import sys
+          path = "app/build.gradle.kts"
+          source = open(path).read()
+          if "enableV1Signing" in source:
+              print("--- signing schemes already set")
+              sys.exit(0)
+          block = (
+              "    signingConfigs {\n"
+              "        getByName(\"debug\") {\n"
+              "            // Some OEM installers verify the older scheme first and call a valid\n"
+              "            // APK an invalid package when it only carries a v2 signature.\n"
+              "            enableV1Signing = true\n"
+              "            enableV2Signing = true\n"
+              "            enableV3Signing = true\n"
+              "        }\n"
+              "    }\n"
+              "\n"
+          )
+          source = source.replace("android {", "android {\n" + block, 1)
+          open(path, "w").write(source)
+          print("--- signing schemes enabled")
+          PYEOF
+          echo "--- patch script written"
+
+      - name: Set sanad app id, label and signing schemes
         run: |
           sed -i 's/applicationId = "io.shubham0204.smollmandroid"/applicationId = "com.sanad.chat"/' app/build.gradle.kts
           echo "--- applicationId now:"
           grep -n 'applicationId' app/build.gradle.kts
-          python3 - <<'PY'
-          import re
-          path = "app/build.gradle.kts"
-          source = open(path).read()
-          block = '''    signingConfigs {
-        getByName("debug") {
-            // Some OEM installers on Android 12 verify the older scheme first and report a
-            // valid APK as "invalid package" when it only carries a v2 signature.
-            enableV1Signing = true
-            enableV2Signing = true
-            enableV3Signing = true
-        }
-    }
-
-'''
-          if "enableV1Signing" not in source:
-              source = source.replace("android {", "android {\n" + block, 1)
-              open(path, "w").write(source)
-              print("--- signing schemes enabled")
-          PY
+          python3 tools_patch_signing.py
           STRINGS=app/src/main/res/values/strings.xml
           if [ -f "$STRINGS" ]; then
             sed -i 's#<string name="app_name">[^<]*</string>#<string name="app_name">Sanad</string>#' "$STRINGS"

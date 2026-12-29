@@ -33,7 +33,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        abi: [x86_64, x86, arm64-v8a, armeabi-v7a]
+        # "universal" is the same build without an ABI filter: one APK that carries every ABI.
+        # It is the fallback for phones whose installer refuses the per-ABI file.
+        abi: [x86_64, x86, arm64-v8a, armeabi-v7a, universal]
     steps:
       - name: Checkout with llama.cpp submodules
         uses: actions/checkout@v5
@@ -59,6 +61,26 @@ jobs:
           sed -i 's/applicationId = "io.shubham0204.smollmandroid"/applicationId = "com.sanad.chat"/' app/build.gradle.kts
           echo "--- applicationId now:"
           grep -n 'applicationId' app/build.gradle.kts
+          python3 - <<'PY'
+          import re
+          path = "app/build.gradle.kts"
+          source = open(path).read()
+          block = '''    signingConfigs {
+        getByName("debug") {
+            // Some OEM installers on Android 12 verify the older scheme first and report a
+            // valid APK as "invalid package" when it only carries a v2 signature.
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+        }
+    }
+
+'''
+          if "enableV1Signing" not in source:
+              source = source.replace("android {", "android {\n" + block, 1)
+              open(path, "w").write(source)
+              print("--- signing schemes enabled")
+          PY
           STRINGS=app/src/main/res/values/strings.xml
           if [ -f "$STRINGS" ]; then
             sed -i 's#<string name="app_name">[^<]*</string>#<string name="app_name">Sanad</string>#' "$STRINGS"
@@ -70,7 +92,12 @@ jobs:
         run: |
           chmod +x gradlew
           set +e
-          ./gradlew :app:assembleDebug -Pandroid.injected.build.abi=${{ matrix.abi }} --no-daemon > /tmp/build.log 2>&1
+          if [ "${{ matrix.abi }}" = "universal" ]; then
+            ABI_FLAG=""
+          else
+            ABI_FLAG="-Pandroid.injected.build.abi=${{ matrix.abi }}"
+          fi
+          ./gradlew :app:assembleDebug $ABI_FLAG --no-daemon > /tmp/build.log 2>&1
           STATUS=$?
           set -e
           echo "--- compiler errors"
@@ -128,7 +155,7 @@ jobs:
           for attempt in 1 2 3; do
             if gh release create sanad-debug dist/*.apk \
               --title "sanad debug APK" \
-              --notes "Debug builds from ${GITHUB_SHA}. Install the file that matches your device ABI: sanad-arm64-v8a-debug.apk for most phones (arm64), sanad-x86_64-debug.apk only for x86_64 emulators." \
+              --notes "Debug builds from ${GITHUB_SHA}. Most phones: sanad-arm64-v8a-debug.apk. If your installer says the package is invalid, use sanad-universal-debug.apk instead (larger, carries every ABI). sanad-x86_64-debug.apk is only for x86_64 emulators." \
               --prerelease; then
               echo "published on attempt $attempt"
               exit 0

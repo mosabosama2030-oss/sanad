@@ -143,10 +143,19 @@ jobs:
         run: |
           mkdir -p out
           if [ "${{ matrix.abi }}" = "release" ]; then
-            cp app/build/outputs/apk/release/*.apk out/sanad-release.apk
+            SRC=$(find app/build -name "*.apk" -path "*release*" | head -1)
+            TARGET="out/sanad-release.apk"
           else
-            find app/build/outputs/apk/debug -name "*.apk" -exec cp {} "out/sanad-${{ matrix.abi }}-debug.apk" \;
+            SRC=$(find app/build -name "*.apk" -not -path "*release*" | head -1)
+            TARGET="out/sanad-${{ matrix.abi }}-debug.apk"
           fi
+          echo "--- source: $SRC"
+          if [ -z "$SRC" ]; then
+            echo "no APK was produced"
+            exit 1
+          fi
+          cp "$SRC" "$TARGET"
+          ls -lh out/
           ls -lh out/
 
       - name: Inspect APK

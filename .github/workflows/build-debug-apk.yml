@@ -36,25 +36,21 @@ jobs:
           "$SM" --install "ndk;27.2.12479018" "cmake;3.22.1" || echo "NDK/CMake preinstall failed; Gradle will fetch them"
           "$SM" --install "platforms;android-37" || "$SM" --install "platforms;android-37.2" || echo "SDK platform will be fetched by Gradle"
 
-      - name: Build debug APK
+      - name: Build debug APK (arm64-v8a)
         run: |
           set -o pipefail
           chmod +x gradlew
-          ./gradlew :app:assembleDebug -Pandroid.injected.build.abi=arm64-v8a --no-daemon --stacktrace 2>&1 | tail -150
+          ./gradlew :app:assembleDebug -Pandroid.injected.build.abi=arm64-v8a --no-daemon --stacktrace 2>&1 | tail -120
 
-      - name: Locate APK
-        if: always()
+      - name: Collect APK
         run: |
-          echo "--- apk files"
-          find . -name "*.apk" | head -20
-          echo "--- app/build/outputs"
-          ls -R app/build/outputs 2>/dev/null | head -40 || echo "no app/build/outputs"
+          mkdir -p out
+          find app/build -name "*.apk" -exec cp {} out/ \;
+          ls -lh out/
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: sanad-debug-apk
-          path: |
-            app/build/outputs/apk/**/*.apk
-            app/build/outputs/**/*.apk
+          path: out/*.apk
           if-no-files-found: error

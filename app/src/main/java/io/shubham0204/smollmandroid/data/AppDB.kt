@@ -206,6 +206,10 @@ class AppDB(context: Context, private val sharedPrefStore: SharedPrefStore) {
     fun getMessagesForModel(chatId: Long): List<ChatMessage> =
         runBlocking(Dispatchers.IO) { db.chatMessagesDao().getMessagesForModel(chatId) }
 
+    /** Every message stored in the app, newest last. Used by local search. */
+    fun getAllMessages(): List<ChatMessage> =
+        runBlocking(Dispatchers.IO) { db.chatMessagesDao().getAllMessages() }
+
     fun addMessages(messages: List<ChatMessage>) =
         runBlocking(Dispatchers.IO) {
             db.chatMessagesDao().insertMessages(messages)

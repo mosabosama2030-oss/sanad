@@ -32,3 +32,12 @@ const val SANAD_SUMMARY_INSTRUCTION =
 
 /** How many recent messages are kept verbatim in context before the older ones are summarised. */
 const val SANAD_KEEP_RECENT_MESSAGES = 8
+
+/**
+ * Sampling. top_p keeps the likely part of the distribution and drops the tail, which is where the
+ * made-up Arabic words come from. The repetition penalty stops the model looping on the same phrase.
+ * Both are applied in the native sampler chain, not in Kotlin.
+ */
+const val SANAD_TOP_P = 0.9f
+const val SANAD_REPEAT_LAST_N = 64
+const val SANAD_REPEAT_PENALTY = 1.1f

@@ -13,7 +13,7 @@ import java.util.UUID
  * settings. Nothing here needs a network connection: if the device has an Arabic voice installed it
  * is used, otherwise we fall back to the system default language rather than staying silent.
  */
-class SpeechOutput(context: Context) {
+class SpeechOutput(private val appContext: Context) {
     private var tts: TextToSpeech? = null
     private var isReady = false
     private var pendingText: String? = null
@@ -21,7 +21,7 @@ class SpeechOutput(context: Context) {
     private fun ensureInitialised() {
         if (tts != null) return
         tts =
-            TextToSpeech(context.applicationContext) { status ->
+            TextToSpeech(appContext) { status ->
                 if (status != TextToSpeech.SUCCESS) {
                     Log.e(LOGTAG, "Speech engine could not start, status=$status")
                     return@TextToSpeech

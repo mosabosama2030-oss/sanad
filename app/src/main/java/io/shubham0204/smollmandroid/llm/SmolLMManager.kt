@@ -20,6 +20,8 @@ import android.util.Log
 import io.shubham0204.smollm.SmolLM
 import io.shubham0204.smollmandroid.data.AppDB
 import io.shubham0204.smollmandroid.data.Chat
+import io.shubham0204.smollmandroid.data.ChatMessage
+import io.shubham0204.smollmandroid.data.SANAD_KEEP_RECENT_MESSAGES
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -89,20 +91,42 @@ class SmolLMManager(private val appDB: AppDB) {
                         instance.load(modelPath, params)
                         LOGD("Model loaded")
 
-                        if (chat.systemPrompt.isNotEmpty()) {
-                            instance.addSystemPrompt(chat.systemPrompt)
+                        // Keep the last few turns verbatim and fold everything older into one
+                        // short note, so a long chat never fills the context with stale text.
+                        val storedMessages =
+                            if (chat.isTask) {
+                                emptyList()
+                            } else {
+                                appDB.getMessagesForModel(chat.id)
+                            }
+                        val keptMessages =
+                            if (storedMessages.size > SANAD_KEEP_RECENT_MESSAGES) {
+                                storedMessages.takeLast(SANAD_KEEP_RECENT_MESSAGES)
+                            } else {
+                                storedMessages
+                            }
+                        val earlierMessages = storedMessages.dropLast(keptMessages.size)
+                        val systemPrompt =
+                            if (earlierMessages.isEmpty()) {
+                                chat.systemPrompt
+                            } else {
+                                listOf(chat.systemPrompt, buildEarlierContextNote(earlierMessages))
+                                    .filter { it.isNotBlank() }
+                                    .joinToString("\n\n")
+                            }
+
+                        if (systemPrompt.isNotEmpty()) {
+                            instance.addSystemPrompt(systemPrompt)
                             LOGD("System prompt added")
                         }
 
-                        if (!chat.isTask) {
-                            appDB.getMessagesForModel(chat.id).forEach { message ->
-                                if (message.isUserMessage) {
-                                    instance.addUserMessage(message.message)
-                                    LOGD("User message added: ${message.message}")
-                                } else {
-                                    instance.addAssistantMessage(message.message)
-                                    LOGD("Assistant message added: ${message.message}")
-                                }
+                        keptMessages.forEach { message ->
+                            if (message.isUserMessage) {
+                                instance.addUserMessage(message.message)
+                                LOGD("User message added: ${message.message}")
+                            } else {
+                                instance.addAssistantMessage(message.message)
+                                LOGD("Assistant message added: ${message.message}")
                             }
                         }
 
@@ -124,6 +148,30 @@ class SmolLMManager(private val appDB: AppDB) {
                 onError(e)
             }
         }
+    }
+
+    /**
+     * Builds the short note that stands in for the turns that no longer fit in the context window.
+     * It only reuses text the user or the model already produced, so nothing is invented.
+     */
+    private fun buildEarlierContextNote(earlierMessages: List<ChatMessage>): String {
+        val firstUserMessage = earlierMessages.firstOrNull { it.isUserMessage }?.message
+        val lastEarlierMessage = earlierMessages.lastOrNull()?.message
+        val note = StringBuilder()
+        note.append("سياق من أول المحادثة (")
+        note.append(earlierMessages.size)
+        note.append(" رسالة سابقة، ملخصة):")
+        if (!firstUserMessage.isNullOrBlank()) {
+            note.append(" الموضوع بدأ بـ \"")
+            note.append(firstUserMessage.trim().take(160))
+            note.append("\".")
+        }
+        if (!lastEarlierMessage.isNullOrBlank()) {
+            note.append(" آخر نقطة قبل الجزء الحالي: \"")
+            note.append(lastEarlierMessage.trim().take(200))
+            note.append("\".")
+        }
+        return note.toString()
     }
 
     fun unload() {

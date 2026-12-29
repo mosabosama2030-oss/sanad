@@ -107,10 +107,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ls -lh dist/
-          gh release delete sanad-debug --yes --cleanup-tag >/dev/null 2>&1 || true
-          gh release create sanad-debug dist/*.apk \
-            --repo "$GITHUB_REPOSITORY" \
+          ls -lh dist/ || true
+          gh release delete sanad-debug --yes --cleanup-tag 2>&1 || true
+          git push origin :refs/tags/sanad-debug 2>&1 || true
+          gh release create sanad-debug dist/*.apk --repo "$GITHUB_REPOSITORY" \
             --title "sanad debug APK" \
             --notes "Debug builds from ${GITHUB_SHA}. Install the file that matches your device ABI: sanad-x86_64-debug.apk for x86_64 devices, sanad-arm64-v8a-debug.apk for arm64 phones." \
             --prerelease

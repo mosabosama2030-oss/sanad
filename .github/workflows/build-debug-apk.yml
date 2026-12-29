@@ -38,15 +38,23 @@ jobs:
 
       - name: Build debug APK
         run: |
+          set -o pipefail
           chmod +x gradlew
-          ./gradlew :app:assembleDebug -Pandroid.injected.build.abi=arm64-v8a --no-daemon --stacktrace
+          ./gradlew :app:assembleDebug -Pandroid.injected.build.abi=arm64-v8a --no-daemon --stacktrace 2>&1 | tail -150
 
-      - name: Show APK size
-        run: ls -lh app/build/outputs/apk/debug/
+      - name: Locate APK
+        if: always()
+        run: |
+          echo "--- apk files"
+          find . -name "*.apk" | head -20
+          echo "--- app/build/outputs"
+          ls -R app/build/outputs 2>/dev/null | head -40 || echo "no app/build/outputs"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: sanad-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: |
+            app/build/outputs/apk/**/*.apk
+            app/build/outputs/**/*.apk
           if-no-files-found: error

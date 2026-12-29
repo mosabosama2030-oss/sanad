@@ -35,6 +35,9 @@ import io.shubham0204.smollmandroid.data.ChatMessage
 import io.shubham0204.smollmandroid.data.Folder
 import io.shubham0204.smollmandroid.data.GlobalChatSettings
 import io.shubham0204.smollmandroid.data.LLMModel
+import io.shubham0204.smollmandroid.data.SANAD_REPEAT_LAST_N
+import io.shubham0204.smollmandroid.data.SANAD_REPEAT_PENALTY
+import io.shubham0204.smollmandroid.data.SANAD_TOP_P
 import io.shubham0204.smollmandroid.data.SharedPrefStore
 import io.shubham0204.smollmandroid.data.SystemPrompt
 import io.shubham0204.smollmandroid.data.SystemPromptsStore
@@ -254,16 +257,19 @@ class ChatScreenViewModel(
                 chat,
                 model.path,
                 SmolLM.InferenceParams(
-                    chat.minP,
-                    chat.temperature,
-                    !chat.isTask,
-                    chat.contextSize.toLong(),
-                    chat.chatTemplate.takeIf { it.isNotBlank() && ("{%" in it || "{{" in it) },
-                    chat.nThreads,
-                    chat.useMmap,
-                    chat.useMlock,
-                    chat.nGpuLayers,
-                    chat.enableCpuInference,
+                    minP = chat.minP,
+                    temperature = chat.temperature,
+                    storeChats = !chat.isTask,
+                    contextSize = chat.contextSize.toLong(),
+                    chatTemplate = chat.chatTemplate.takeIf { it.isNotBlank() && ("{%" in it || "{{" in it) },
+                    numThreads = chat.nThreads,
+                    useMmap = chat.useMmap,
+                    useMlock = chat.useMlock,
+                    nGpuLayers = chat.nGpuLayers,
+                    enableCpuInference = chat.enableCpuInference,
+                    topP = SANAD_TOP_P,
+                    repeatLastN = SANAD_REPEAT_LAST_N,
+                    repeatPenalty = SANAD_REPEAT_PENALTY,
                 ),
                 onError = { e ->
                     _uiState.update { it.copy(modelLoadingState = ModelLoadingState.FAILURE) }
@@ -541,8 +547,20 @@ class ChatScreenViewModel(
                     SETTING_KEY_SPEECH2TEXT_CURR_MODEL_NAME,
                     SETTING_DEF_VALUE_SPEECH2TEXT_CURR_MODEL_NAME,
                 )
-                val asrModel = availableASRModels.first {
-                    it.name == asrModelName
+                val asrModel =
+                    availableASRModels.firstOrNull {
+                        it.name == asrModelName
+                    }
+                if (asrModel == null) {
+                    _uiState.update {
+                        it.copy(
+                            audioTranscriptionUIState = AudioTranscriptionUIState(
+                                false,
+                                isAvailable = false,
+                            ),
+                        )
+                    }
+                    return
                 }
                 val error =
                     audioTranscriptionService.startTranscription(asrModel) { transcription ->
@@ -556,8 +574,18 @@ class ChatScreenViewModel(
                     }
                     event.onLineComplete(transcription)
                 }
-                if (error is AudioTranscriptionService.Error.AudioRecordingPermissionNotGranted) {
-
+                if (error != null) {
+                    // Recording never started (usually the microphone permission is missing).
+                    // Clear the listening indicator so voice mode does not look stuck.
+                    _uiState.update {
+                        it.copy(
+                            audioTranscriptionUIState = AudioTranscriptionUIState(
+                                false,
+                                isAvailable = true,
+                            ),
+                        )
+                    }
+                    Log.e("[ChatScreenViewModel]", "Audio transcription failed: $error")
                 }
             }
 

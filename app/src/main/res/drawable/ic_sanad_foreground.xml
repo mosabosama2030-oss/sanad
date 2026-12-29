@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sanad's mark: a speech bubble with three dots, the shape of a conversation being answered.
+     Drawn as a vector so it stays sharp at every size and needs no image files. The mark sits
+     inside the 66dp safe zone of the adaptive icon, so no launcher crops it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M36,29 H72 A9,9 0 0 1 81,38 V64 A9,9 0 0 1 72,73 H50 L38,87 V73 A9,9 0 0 1 27,64 V38 A9,9 0 0 1 36,29 Z"
+        android:fillColor="#F4E9D8" />
+    <path
+        android:pathData="M40,51 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0"
+        android:fillColor="#0E3B43" />
+    <path
+        android:pathData="M54,51 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0"
+        android:fillColor="#0E3B43" />
+    <path
+        android:pathData="M68,51 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0"
+        android:fillColor="#0E3B43" />
+</vector>

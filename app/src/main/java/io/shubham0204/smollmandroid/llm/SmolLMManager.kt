@@ -49,6 +49,9 @@ private val LOGD: (String) -> Unit = { Log.d(LOGTAG, it) }
 class SmolLMManager(private val appDB: AppDB) {
     private val instance = SmolLM()
 
+    // Local search over everything the user already wrote (L4). Built lazily, on the phone only.
+    private val localSearch = LocalSearch(appDB)
+
     // Use ReentrantLock for thread-safe state management without suspending
     private val stateLock = ReentrantLock()
 
@@ -264,6 +267,30 @@ class SmolLMManager(private val appDB: AppDB) {
             responseGenerationJob = CoroutineScope(Dispatchers.Default).launch {
                 try {
                     isInferenceOn = true
+
+                    // Bring back what was said before about this question, if anything matches.
+                    // The note goes in as a system message right before the question, so the
+                    // model gets facts from the user's own words instead of guessing.
+                    runCatching {
+                        val currentChat = chat
+                        val recent =
+                            if (currentChat == null) {
+                                emptySet()
+                            } else {
+                                appDB
+                                    .getMessagesForModel(currentChat.id)
+                                    .takeLast(SANAD_KEEP_RECENT_MESSAGES)
+                                    .map { it.id }
+                                    .toSet()
+                            }
+                        localSearch.ensureIndexed()
+                        val note = localSearch.recallNote(query, recent)
+                        if (note.isNotBlank()) {
+                            instance.addSystemPrompt(note)
+                            LOGD("Recall note added")
+                        }
+                    }.onFailure { LOGD("Recall skipped: ${it.message}") }
+
                     val responseBuilder = StringBuilder()
                     var lastDispatchedResponse = ""
 

@@ -16,6 +16,13 @@ on:
 permissions:
   contents: write
 
+# One build at a time per branch. A newer push cancels the run it replaced, so two
+# runs can never race to delete and recreate the same release tag, and a stale build
+# can never publish over a newer one.
+concurrency:
+  group: build-debug-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   apk:
     name: APK ${{ matrix.abi }}
@@ -101,7 +108,7 @@ jobs:
     name: Publish downloads
     runs-on: ubuntu-latest
     needs: apk
-    if: always()
+    if: success()
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -116,7 +123,17 @@ jobs:
         run: |
           ls -lh dist/ || true
           gh release delete sanad-debug --yes --cleanup-tag 2>&1 || true
-          gh release create sanad-debug dist/*.apk \
-            --title "sanad debug APK" \
-            --notes "Debug builds from ${GITHUB_SHA}. Install the file that matches your device ABI: sanad-x86_64-debug.apk for x86_64 devices, sanad-arm64-v8a-debug.apk for arm64 phones." \
-            --prerelease
+          for attempt in 1 2 3; do
+            if gh release create sanad-debug dist/*.apk \
+              --title "sanad debug APK" \
+              --notes "Debug builds from ${GITHUB_SHA}. Install the file that matches your device ABI: sanad-arm64-v8a-debug.apk for most phones (arm64), sanad-x86_64-debug.apk only for x86_64 emulators." \
+              --prerelease; then
+              echo "published on attempt $attempt"
+              exit 0
+            fi
+            echo "publish attempt $attempt failed, retrying"
+            sleep 15
+            gh release delete sanad-debug --yes --cleanup-tag 2>&1 || true
+          done
+          echo "publish failed after 3 attempts"
+          exit 1

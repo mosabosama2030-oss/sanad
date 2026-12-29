@@ -28,13 +28,13 @@ jobs:
           java-version: '21'
           cache: gradle
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install NDK, CMake and platform
+      - name: Install NDK, CMake and SDK platform
         run: |
-          sdkmanager --install "ndk;27.2.12479018" "cmake;3.22.1" || echo "preinstall failed, Gradle will fetch what it needs"
-          sdkmanager --install "platforms;android-37" || sdkmanager --install "platforms;android-37.2" || echo "platform will be fetched by Gradle"
+          SM="$(command -v sdkmanager || find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -1)"
+          echo "sdkmanager: $SM"
+          yes | "$SM" --licenses > /dev/null 2>&1 || true
+          "$SM" --install "ndk;27.2.12479018" "cmake;3.22.1" || echo "NDK/CMake preinstall failed; Gradle will fetch them"
+          "$SM" --install "platforms;android-37" || "$SM" --install "platforms;android-37.2" || echo "SDK platform will be fetched by Gradle"
 
       - name: Build debug APK
         run: |

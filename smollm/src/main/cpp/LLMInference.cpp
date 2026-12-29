@@ -11,7 +11,7 @@
 void
 LLMInference::loadModel(const char *model_path, float minP, float temperature, bool storeChats, long contextSize,
                         const char* chatTemplate, int nThreads, bool useMmap, bool useMlock, int nGpuLayers,
-                        bool enableCpuInference) {
+                        bool enableCpuInference, float topP, int repeatLastN, float repeatPenalty) {
     LOGi("loading model with"
          "\n\tmodel_path = %s"
          "\n\tminP = %f"
@@ -23,9 +23,12 @@ LLMInference::loadModel(const char *model_path, float minP, float temperature, b
          "\n\tuseMmap = %d"
          "\n\tuseMlock = %d"
          "\n\tnGpuLayers = %d"
-         "\n\tenableCpuInference = %d",
+         "\n\tenableCpuInference = %d"
+         "\n\ttopP = %f"
+         "\n\trepeatLastN = %d"
+         "\n\trepeatPenalty = %f",
          model_path, minP, temperature, storeChats, contextSize, chatTemplate, nThreads, useMmap, useMlock, nGpuLayers,
-         enableCpuInference);
+         enableCpuInference, topP, repeatLastN, repeatPenalty);
 
     // load dynamic backends
     ggml_backend_load_all();
@@ -77,6 +80,19 @@ LLMInference::loadModel(const char *model_path, float minP, float temperature, b
     llama_sampler_chain_params sampler_params = llama_sampler_chain_default_params();
     sampler_params.no_perf = true; // disable performance metrics
     _sampler = llama_sampler_chain_init(sampler_params);
+    // Repetition penalty first: it rewrites logits, so it must run before the
+    // truncation samplers (top-p, min-p) see them.
+    if (repeatLastN > 0 && repeatPenalty > 1.0f) {
+        llama_sampler_chain_add(
+            _sampler,
+            llama_sampler_init_penalties(llama_vocab_n_tokens(llama_model_get_vocab(_model)), repeatLastN,
+                                         repeatPenalty, 0.0f, 0.0f));
+    }
+    // Nucleus sampling: drop the tail of the distribution that causes rambling
+    // and made-up Arabic words.
+    if (topP > 0.0f && topP < 1.0f) {
+        llama_sampler_chain_add(_sampler, llama_sampler_init_top_p(topP, 1));
+    }
     if (minP >= 0.01f) {
         llama_sampler_chain_add(_sampler, llama_sampler_init_min_p(minP, 1));
     }

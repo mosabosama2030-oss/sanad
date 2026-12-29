@@ -99,6 +99,15 @@ jobs:
                                   'keyAlias = "sanad"')
           source = source.replace('keyPassword = System.getenv("RELEASE_KEY_PASSWORD")',
                                   'keyPassword = "sanadrelease"')
+          # Signing schemes on the config that is actually used, so v1 and v3 are present too.
+          source = source.replace(
+              'keyPassword = "sanadrelease"',
+              'keyPassword = "sanadrelease"\n'
+              '            enableV1Signing = true\n'
+              '            enableV2Signing = true\n'
+              '            enableV3Signing = true',
+              1,
+          )
           if "signingConfig = signingConfigs.getByName(\"release\")" not in source.split("buildTypes {")[1][:200]:
               source = source.replace(
                   "buildTypes {",

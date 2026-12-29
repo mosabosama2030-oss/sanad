@@ -44,7 +44,7 @@ jobs:
       matrix:
         # "universal" is the same build without an ABI filter: one APK that carries every ABI.
         # It is the fallback for phones whose installer refuses the per-ABI file.
-        abi: [x86_64, x86, arm64-v8a, armeabi-v7a, universal, release]
+        abi: [x86_64, x86, arm64-v8a, armeabi-v7a, universal, release, offline]
     steps:
       - name: Checkout with llama.cpp submodules
         uses: actions/checkout@v5
@@ -142,6 +142,24 @@ jobs:
             -passout pass:sanadrelease
           ls -l keystore.p12
 
+      - name: Strip the internet permission for the offline build
+        if: matrix.abi == 'offline'
+        run: |
+          python3 - <<'PYEOF'
+          path = "app/src/main/AndroidManifest.xml"
+          source = open(path).read()
+          line = '    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />\n'
+          if 'tools:node="remove"' not in source:
+              source = source.replace(
+                  '    <uses-permission android:name="android.permission.INTERNET" />\n',
+                  line,
+                  1,
+              )
+              open(path, "w").write(source)
+          print("--- INTERNET permission removed from the merged manifest")
+          PYEOF
+          grep -n 'INTERNET' app/src/main/AndroidManifest.xml
+
       - name: Build debug APK for ${{ matrix.abi }}
         env:
           RELEASE_KEYSTORE_PASSWORD: sanadrelease
@@ -155,6 +173,9 @@ jobs:
             ABI_FLAG=""
           elif [ "${{ matrix.abi }}" = "release" ]; then
             TASK=":app:assembleRelease"
+            ABI_FLAG=""
+          elif [ "${{ matrix.abi }}" = "offline" ]; then
+            TASK=":app:assembleDebug"
             ABI_FLAG=""
           else
             TASK=":app:assembleDebug"
@@ -175,6 +196,9 @@ jobs:
           if [ "${{ matrix.abi }}" = "release" ]; then
             SRC=$(find app/build -name "*.apk" -path "*release*" | head -1)
             TARGET="out/sanad-release.apk"
+          elif [ "${{ matrix.abi }}" = "offline" ]; then
+            SRC=$(find app/build -name "*.apk" -not -path "*release*" | head -1)
+            TARGET="out/sanad-offline.apk"
           else
             SRC=$(find app/build -name "*.apk" -not -path "*release*" | head -1)
             TARGET="out/sanad-${{ matrix.abi }}-debug.apk"
@@ -192,6 +216,8 @@ jobs:
         run: |
           if [ "${{ matrix.abi }}" = "release" ]; then
             APK="out/sanad-release.apk"
+          elif [ "${{ matrix.abi }}" = "offline" ]; then
+            APK="out/sanad-offline.apk"
           else
             APK="out/sanad-${{ matrix.abi }}-debug.apk"
           fi

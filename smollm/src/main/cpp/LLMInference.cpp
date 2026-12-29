@@ -1,4 +1,5 @@
 #include "LLMInference.h"
+#include <algorithm>
 #include <android/log.h>
 #include <cstring>
 #include <iomanip>
@@ -127,6 +128,9 @@ LLMInference::clearMessages() {
     if (_ctx) {
         llama_memory_clear(llama_get_memory(_ctx), false);
     }
+    // The cache no longer describes the conversation, so it must not be reused.
+    _cachedTokens.clear();
+    _batchPos.clear();
 }
 
 float
@@ -152,7 +156,6 @@ LLMInference::getContextSizeUsed() const {
 
 bool
 LLMInference::startCompletion(const char *query) {
-    llama_memory_clear(llama_get_memory(_ctx), false);
     llama_sampler_reset(_sampler);
     _cacheResponseTokens.clear();
 
@@ -196,12 +199,46 @@ LLMInference::startCompletion(const char *query) {
     }
     _promptTokens = common_tokenize(llama_model_get_vocab(_model), prompt, true, true);
 
+    // Reuse the part of the prompt the model has already processed. Everything up to the first
+    // token that differs from the cache is still valid, so the KV cache is trimmed back to that
+    // point and only the new tail is decoded. Before this, every turn cleared the cache and
+    // re-read the whole conversation, which is the slowest thing the app did.
+    size_t shared = 0;
+    const size_t maxShared = std::min(_promptTokens.size(), _cachedTokens.size());
+    while (shared < maxShared && _promptTokens[shared] == _cachedTokens[shared]) {
+        ++shared;
+    }
+    // A prompt with nothing new after the shared part would leave an empty batch; start over.
+    if (shared >= _promptTokens.size()) {
+        shared = 0;
+    }
+    if (shared == 0) {
+        llama_memory_clear(llama_get_memory(_ctx), false);
+        _cachedTokens.clear();
+    } else if (shared < _cachedTokens.size()) {
+        // Some models (sliding-window attention) refuse a partial removal; in that case fall
+        // back to the old behaviour rather than trusting a cache we could not trim.
+        if (llama_memory_seq_rm(llama_get_memory(_ctx), 0, (llama_pos) shared, -1)) {
+            _cachedTokens.resize(shared);
+        } else {
+            llama_memory_clear(llama_get_memory(_ctx), false);
+            _cachedTokens.clear();
+            shared = 0;
+        }
+    }
+
     // create a llama_batch containing a single sequence
     // see llama_batch_init for more details
     delete _batch;
-    _batch = new llama_batch();
-    _batch->token = _promptTokens.data();
-    _batch->n_tokens = _promptTokens.size();
+    _batch = new llama_batch{};
+    _batchPos.clear();
+    _batchPos.reserve(_promptTokens.size() - shared);
+    for (size_t i = shared; i < _promptTokens.size(); ++i) {
+        _batchPos.push_back((llama_pos) i);
+    }
+    _batch->token    = _promptTokens.data() + shared;
+    _batch->n_tokens = (int32_t) (_promptTokens.size() - shared);
+    _batch->pos      = _batchPos.data();
 
     return usedJinja;
 }
@@ -258,6 +295,10 @@ LLMInference::completionLoop() {
     if (llama_decode(_ctx, *_batch) < 0) {
         throw std::runtime_error("llama_decode() failed");
     }
+    // everything just decoded now lives in the KV cache
+    for (int32_t i = 0; i < _batch->n_tokens; ++i) {
+        _cachedTokens.push_back(_batch->token[i]);
+    }
 
     // sample a token
     _currToken = llama_sampler_sample(_sampler, _ctx, -1);
@@ -287,8 +328,11 @@ LLMInference::completionLoop() {
     // re-init the batch with the newly predicted token
     // key, value pairs of all previous tokens have been cached
     // in the KV cache
-    _batch->token = &_currToken;
+    _batchPos.clear();
+    _batchPos.push_back((llama_pos) _cachedTokens.size());
+    _batch->token    = &_currToken;
     _batch->n_tokens = 1;
+    _batch->pos      = _batchPos.data();
 
     if (_isValidUtf8(_cacheResponseTokens.c_str())) {
         _response += _cacheResponseTokens;

@@ -1,0 +1,30 @@
+# LoRA settings for Qwen3-4B on a machine with a GPU. This file is a starting point, not a result:
+# nothing here trains on the phone, and no adapter has been produced yet.
+#
+# Run it with a standard trainer (Unsloth, or TRL's SFTTrainer with peft). Expect a few hours on a
+# 16 GB GPU for a small personal dataset; a laptop CPU will not finish.
+
+base_model: Qwen/Qwen3-4B-Instruct-2507
+dataset: out.jsonl            # produced by collect_chats.py
+output_dir: ./sanad-lora
+
+lora:
+  r: 16                       # rank: 8 for tiny datasets, 32 if underfitting
+  alpha: 32
+  dropout: 0.05
+  target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+
+training:
+  epochs: 3
+  learning_rate: 2.0e-4
+  batch_size: 1
+  gradient_accumulation_steps: 8
+  max_seq_length: 2048        # keeps a personal dataset inside one GPU
+  warmup_ratio: 0.03
+  lr_scheduler: cosine
+  logging_steps: 5
+  save_steps: 50
+
+# After training, merge the adapter into a GGUF so the phone can load it:
+#   python llama.cpp/convert_hf_to_gguf.py merged/ --outfile sanad-q4.gguf --outtype q4_k_m
+# Then drop that file in the app's model folder like any other GGUF.

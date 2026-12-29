@@ -38,6 +38,7 @@ import compose.icons.feathericons.Delete
 import compose.icons.feathericons.Download
 import compose.icons.feathericons.Folder
 import compose.icons.feathericons.Layout
+import compose.icons.feathericons.Mic
 import compose.icons.feathericons.Package
 import compose.icons.feathericons.Settings
 import compose.icons.feathericons.Upload
@@ -72,6 +73,8 @@ fun ChatMoreOptionsBottomSheet(
     onEditChatSettingsClick: () -> Unit,
     onBenchmarkModelClick: () -> Unit,
     onSpeakLastResponseClick: () -> Unit = {},
+    isVoiceModeEnabled: Boolean = false,
+    onToggleVoiceMode: () -> Unit = {},
     onEvent: (ChatScreenUIEvent) -> Unit,
 ) {
     val createFileLauncher =
@@ -125,6 +128,13 @@ fun ChatMoreOptionsBottomSheet(
                     icon = FeatherIcons.Volume2,
                     text = "اسمع آخر رد",
                     onClick = onSpeakLastResponseClick,
+                )
+                BottomSheetMenuItem(
+                    icon = FeatherIcons.Mic,
+                    text =
+                        if (isVoiceModeEnabled) "الوضع الصوتي: شغّال"
+                        else "الوضع الصوتي: مقفول",
+                    onClick = onToggleVoiceMode,
                 )
                 BottomSheetMenuItem(
                     icon = FeatherIcons.Zap,

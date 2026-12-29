@@ -160,6 +160,12 @@ class SmolLM {
         val useMlock: Boolean = false,
         val nGpuLayers: Int = 0,
         val enableCpuInference: Boolean = true,
+        // Nucleus sampling. Keeps the tokens that make up the most likely `topP`
+        // share of the distribution and throws away the long tail.
+        val topP: Float = 0.9f,
+        // Repetition penalty over the last `repeatLastN` tokens (0 disables it).
+        val repeatLastN: Int = 64,
+        val repeatPenalty: Float = 1.1f,
     )
 
     /**
@@ -195,6 +201,9 @@ class SmolLM {
                     params.useMlock,
                     params.nGpuLayers,
                     params.enableCpuInference,
+                    params.topP,
+                    params.repeatLastN,
+                    params.repeatPenalty,
                 )
         }
 
@@ -353,6 +362,9 @@ class SmolLM {
         useMlock: Boolean,
         nGpuLayers: Int,
         enableCpuInference: Boolean,
+        topP: Float,
+        repeatLastN: Int,
+        repeatPenalty: Float,
     ): Long
 
     private external fun addChatMessage(modelPtr: Long, message: String, role: String)

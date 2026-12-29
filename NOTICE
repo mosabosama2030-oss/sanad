@@ -1,0 +1,15 @@
+sanad
+Copyright 2026 mosabosama2030-oss
+
+This project is a derivative work of SmolChat-Android
+(https://github.com/shubham0204/SmolChat-Android),
+Copyright 2024 Shubham Panchal,
+licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The upstream project and its full revision history are preserved in this
+repository. Changes made here will be noted in the commit history and in this
+file.
+
+Bundled dependencies, fetched at build time:
+  - llama.cpp (https://github.com/ggerganov/llama.cpp) - MIT License, git submodule
+  - google/cpu_features (https://github.com/google/cpu_features) - Apache License 2.0, git submodule

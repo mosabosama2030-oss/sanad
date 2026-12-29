@@ -52,6 +52,9 @@ class SmolLMManager(private val appDB: AppDB) {
     // Local search over everything the user already wrote (L4). Built lazily, on the phone only.
     private val localSearch = LocalSearch(appDB)
 
+    // The few things the model should not guess: arithmetic, the clock, and what was said before.
+    private val toolRunner = ToolRunner(localSearch)
+
     // Use ReentrantLock for thread-safe state management without suspending
     private val stateLock = ReentrantLock()
 
@@ -284,10 +287,10 @@ class SmolLMManager(private val appDB: AppDB) {
                                     .toSet()
                             }
                         localSearch.ensureIndexed()
-                        val note = localSearch.recallNote(query, recent)
+                        val note = toolRunner.run(query, recent)
                         if (note.isNotBlank()) {
                             instance.addSystemPrompt(note)
-                            LOGD("Recall note added")
+                            LOGD("Tool note added")
                         }
                     }.onFailure { LOGD("Recall skipped: ${it.message}") }
 

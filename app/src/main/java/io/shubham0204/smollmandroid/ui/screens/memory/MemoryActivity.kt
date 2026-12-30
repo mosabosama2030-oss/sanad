@@ -10,8 +10,11 @@
  */
 package io.shubham0204.smollmandroid.ui.screens.memory
 
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -50,6 +54,8 @@ import compose.icons.FeatherIcons
 import compose.icons.feathericons.ArrowLeft
 import compose.icons.feathericons.Shield
 import compose.icons.feathericons.Trash2
+import io.shubham0204.smollmandroid.data.BackupFiles
+import io.shubham0204.smollmandroid.data.PendingRestore
 import io.shubham0204.smollmandroid.memory.MemoryBridge
 import io.shubham0204.smollmandroid.ui.components.AppBarTitleText
 import io.shubham0204.smollmandroid.ui.theme.SmolLMAndroidTheme
@@ -58,6 +64,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import org.koin.android.annotation.KoinViewModel
 import org.koin.android.ext.android.inject
 
@@ -93,8 +100,13 @@ class MemoryViewModel : ViewModel() {
                     busy = false,
                 )
             }
-            _state.value = loaded
+            _state.value = loaded.copy(message = _state.value.message)
         }
+    }
+
+    /** Set before the first load finishes, so a restore outcome is not wiped by it. */
+    fun announce(text: String?) {
+        if (text != null) _state.value = _state.value.copy(message = text)
     }
 
     fun deleteNote(id: Long) {
@@ -108,6 +120,60 @@ class MemoryViewModel : ViewModel() {
         viewModelScope.launch {
             val removed = withContext(Dispatchers.IO) { MemoryBridge.deleteEverythingAbout(person) }
             reload("اتمسح كل حاجة عن $person: $removed.")
+        }
+    }
+
+    /**
+     * Write one backup container to a file the user picked.
+     *
+     * The logical snapshot comes from the memory package; the container adds both SQLite files and
+     * the manifest. The file is built in the cache first and only then copied to the destination, so
+     * a failure halfway leaves no half-written backup where the user asked for one.
+     */
+    fun exportTo(context: android.content.Context, uri: Uri) {
+        viewModelScope.launch {
+            val message = withContext(Dispatchers.IO) {
+                try {
+                    val logical = MemoryBridge.exportBackup(appSnapshot = "")
+                    val tmp = File(context.cacheDir, "sanad-backup.zip")
+                    val manifest = BackupFiles.backup(context, tmp, logical)
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        tmp.inputStream().use { it.copyTo(out) }
+                    } ?: return@withContext "مقدرتش أكتب الملف في المكان اللي اخترته."
+                    tmp.delete()
+                    val rows = manifest.databases.sumOf { it.tables.values.sum() }
+                    "النسخة اتحفظت: ${manifest.databases.size} قواعد، $rows صف."
+                } catch (e: Exception) {
+                    "مقدرتش أحفظ النسخة: ${e.message}"
+                }
+            }
+            reload(message)
+        }
+    }
+
+    /**
+     * Take the picked backup and stop. The files cannot be swapped while the app has them open, so
+     * this copies the zip into the app's own storage and says plainly that the restore happens at
+     * the next launch - not that it happened.
+     */
+    fun stageRestore(context: android.content.Context, uri: Uri) {
+        viewModelScope.launch {
+            val message = withContext(Dispatchers.IO) {
+                try {
+                    val ok = context.contentResolver.openInputStream(uri)?.use { input ->
+                        PendingRestore.stage(context, input)
+                    } ?: false
+                    if (ok) {
+                        "النسخة اتقبلت. هتترجع أول ما تقفل التطبيق وتفتحه تاني — مش دلوقتي، " +
+                            "عشان قواعد البيانات مفتوحة."
+                    } else {
+                        "مقدرتش أقرا الملف ده. مغيرتش حاجة."
+                    }
+                } catch (e: Exception) {
+                    "مقدرتش أقرا الملف ده: ${e.message}. مغيرتش حاجة."
+                }
+            }
+            reload(message)
         }
     }
 
@@ -137,6 +203,9 @@ class MemoryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // The restore itself ran in Application.onCreate, before Room opened. What it did is shown
+        // here, in the store's own words, rather than assumed.
+        viewModel.announce(PendingRestore.takeOutcome(this))
         setContent {
             SmolLMAndroidTheme {
                 MemoryScreen(viewModel) { finish() }
@@ -215,6 +284,25 @@ private fun MemoryScreen(viewModel: MemoryViewModel, onBack: () -> Unit) {
                         }
                     }
                 }
+            }
+            val context = LocalContext.current
+            val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+                if (uri != null) viewModel.exportTo(context, uri)
+            }
+            OutlinedButton(
+                onClick = { saveBackup.launch("sanad-backup.zip") },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            ) {
+                Text("احفظ نسخة على التليفون")
+            }
+            val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri != null) viewModel.stageRestore(context, uri)
+            }
+            OutlinedButton(
+                onClick = { openBackup.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            ) {
+                Text("استرجع من نسخة")
             }
             OutlinedButton(
                 onClick = { confirmWipe = true },

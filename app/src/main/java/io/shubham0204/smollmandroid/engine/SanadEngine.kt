@@ -1,0 +1,490 @@
+package io.shubham0204.smollmandroid.engine
+
+import android.content.Context
+import java.time.LocalDateTime
+import java.util.Locale
+import kotlin.math.abs
+
+/**
+ * The pipeline: normalise -> route (domain, then topic) -> match -> resolve context -> compose ->
+ * verify -> governor.
+ *
+ * Nothing invents an answer. If the pipeline cannot produce a reply traceable to the corpus, the
+ * governor downgrades it to a question.
+ */
+data class SlotValue(val value: Any, val source: String)
+
+data class DialogueState(
+    var lastIntentId: String? = null,
+    var lastTopic: String? = null,
+    var pendingSlot: String? = null,
+    val slots: MutableMap<String, SlotValue> = mutableMapOf(),
+    var lastReplyText: String? = null,
+    val lastRender: MutableMap<String, String> = mutableMapOf(),
+)
+
+enum class ReplyKind { ANSWER, CLARIFY, FALLBACK, ASK_SLOT }
+
+data class Reply(
+    val text: String,
+    val intentId: String?,
+    val kind: ReplyKind,
+    val score: Double,
+    val stage: String,
+    val followups: List<String> = emptyList(),
+)
+
+data class TraceStep(val name: String, val detail: String)
+
+data class Answer(
+    val reply: Reply,
+    val domain: String?,
+    val topic: String?,
+    val trace: List<TraceStep>,
+)
+
+private data class Candidate(val intentId: String, val score: Double, val stage: String)
+
+private data class MatchResult(
+    val intent: Intent?,
+    val score: Double,
+    val stage: String,
+    val runnerUp: Candidate? = null,
+)
+
+class SanadEngine(private val domains: List<Domain>) {
+
+    constructor(context: Context) : this(CorpusLoader.load(context))
+
+    val domainNames: List<String> get() = domains.map { it.name }
+    val intentCount: Int get() = domains.sumOf { it.intents.size }
+    val formCount: Int get() = domains.sumOf { d -> d.intents.sumOf { it.forms.size } }
+    val topicCount: Int get() = domains.sumOf { it.topics.size }
+
+    /** The tree as numbers, so growth is visible rather than claimed. */
+    fun tree(): Map<String, Map<String, Int>> =
+        domains.associate { d -> d.name to d.topics.associate { it.name to it.intents.size } }
+
+    fun respond(text: String, state: DialogueState = DialogueState(), now: LocalDateTime = LocalDateTime.now()): Answer {
+        val trace = ArrayList<TraceStep>()
+        val norm = ArabicText.normalise(text)
+        trace.add(TraceStep("normalise", norm))
+        if (norm.isEmpty()) return fallback(state, trace, "empty")
+
+        // ---- stage 1: which domain
+        val domainScores =
+            domains.map { d -> Triple(d, match(d.corpus, text, state), d.name) }
+                .sortedWith(compareByDescending<Triple<Domain, MatchResult, String>> { it.second.score }.thenBy { it.third })
+        val (domain, domainMatch, _) = domainScores.first()
+        val second = if (domainScores.size > 1) domainScores[1].second.score else 0.0
+        trace.add(TraceStep("domain", "${domain.name}=${fmt(domainMatch.score)} next=${fmt(second)}"))
+
+        if (second >= CLARIFY_MIN &&
+            domainMatch.score >= domain.answerMin &&
+            domainMatch.score - second < BRAIN_MARGIN &&
+            domainMatch.score < 0.95
+        ) {
+            val other = domainScores[1].first.label
+            trace.add(TraceStep("governor", "blocked: two domains too close"))
+            return Answer(
+                Reply(
+                    "تقصد ${domain.label} ولا $other؟ اكتبها بطريقة توضّح.",
+                    null,
+                    ReplyKind.CLARIFY,
+                    domainMatch.score,
+                    "route",
+                ),
+                null,
+                null,
+                trace,
+            )
+        }
+
+        // ---- stage 2: which topic inside the domain, if the topic is big enough to answer alone
+        var corpus = domain.corpus
+        var chosenMatch = domainMatch
+        var topicName: String? = null
+        val topicScores =
+            domain.topics
+                .filter { it.canAnswerAlone }
+                .map { t -> Triple(t, match(t.corpus, text, state), t.name) }
+                .sortedWith(compareByDescending<Triple<TopicBrain, MatchResult, String>> { it.second.score }.thenBy { it.third })
+        val bestTopic = topicScores.firstOrNull()
+        if (bestTopic != null && bestTopic.second.score >= bestTopic.first.answerMin) {
+            corpus = bestTopic.first.corpus
+            chosenMatch = bestTopic.second
+            topicName = bestTopic.first.name
+            trace.add(TraceStep("topic", "${bestTopic.first.name}=${fmt(bestTopic.second.score)}"))
+        } else {
+            trace.add(TraceStep("topic", "none usable -> domain corpus"))
+        }
+
+        val (reply, _) = within(corpus, domain, chosenMatch, text, state, norm, now, trace)
+        val governed = verifyAndGovern(corpus, reply, text, state, trace)
+        return Answer(governed, domain.name, topicName, trace)
+    }
+
+    // ------------------------------------------------------------------ match
+
+    private fun match(corpus: Corpus, text: String, state: DialogueState): MatchResult {
+        val norm = ArabicText.normalise(text)
+        if (norm.isEmpty()) return MatchResult(null, 0.0, "empty")
+
+        corpus.exactMatches(norm).takeIf { it.isNotEmpty() }?.let {
+            return MatchResult(corpus.byId.getValue(bestOf(it, corpus)), 1.0, "exact")
+        }
+
+        val stripped = ArabicText.stripFillers(norm)
+        corpus.fillerMatches(stripped).takeIf { it.isNotEmpty() }?.let {
+            return MatchResult(corpus.byId.getValue(bestOf(it, corpus)), 0.97, "filler")
+        }
+
+        val qTokens = ArabicText.tokens(norm)
+        val known = corpus.candidates(norm)
+        val contained = ArrayList<Candidate>()
+        for (id in known) {
+            val intent = corpus.byId.getValue(id)
+            for (form in intent.normForms) {
+                val ft = ArabicText.tokens(form)
+                if (ft.size < 2 || ft.size > qTokens.size) continue
+                if (ft.size.toDouble() / qTokens.size < 0.6) continue
+                var hit = false
+                for (start in 0..(qTokens.size - ft.size)) {
+                    if (qTokens.subList(start, start + ft.size) == ft) {
+                        val ratio = ft.size.toDouble() / qTokens.size
+                        contained.add(Candidate(id, minOf(0.95, 0.88 + 0.07 * ratio), "contains"))
+                        hit = true
+                        break
+                    }
+                }
+                if (hit) break
+            }
+        }
+        if (contained.isNotEmpty()) {
+            contained.sortWith(compareByDescending<Candidate> { it.score }.thenBy { it.intentId })
+            val top = contained[0]
+            return MatchResult(corpus.byId.getValue(top.intentId), top.score, top.stage, contained.getOrNull(1))
+        }
+
+        contextIntent(state, norm, corpus)?.let { return MatchResult(it, 0.9, "context") }
+
+        val cands = ArrayList<Candidate>()
+        for (id in known) {
+            val intent = corpus.byId.getValue(id)
+            val s = keywordScore(corpus, norm, intent, known)
+            if (s <= 0.0) continue
+            if (intent.def.not_forms.any { ArabicText.normalise(it) in norm }) continue
+            cands.add(Candidate(id, 0.5 + 0.5 * s, "keyword"))
+        }
+        cands.sortWith(compareByDescending<Candidate> { it.score }.thenBy { it.intentId })
+        for (c in cands.take(25)) {
+            val intent = corpus.byId.getValue(c.intentId)
+            val best = intent.normForms.maxOfOrNull { ArabicText.fuzzyRatio(norm, it) } ?: 0.0
+            val fuzzy = 0.4 + 0.4 * best
+            if (fuzzy > c.score) {
+                val idx = cands.indexOf(c)
+                if (idx >= 0) cands[idx] = Candidate(c.intentId, fuzzy, "fuzzy")
+            }
+        }
+        cands.sortWith(
+            compareByDescending<Candidate> { it.score }
+                .thenByDescending { corpus.byId[it.intentId]?.def?.priority ?: 0 }
+                .thenBy { it.intentId },
+        )
+        if (cands.isEmpty()) return MatchResult(null, 0.0, "none")
+        return MatchResult(
+            corpus.byId.getValue(cands[0].intentId),
+            round4(cands[0].score),
+            cands[0].stage,
+            cands.getOrNull(1),
+        )
+    }
+
+    private fun bestOf(ids: List<String>, corpus: Corpus): String =
+        ids.sortedWith(compareByDescending<String> { corpus.byId[it]?.def?.priority ?: 0 }.thenBy { it })[0]
+
+    private fun keywordScore(corpus: Corpus, norm: String, intent: Intent, known: Set<String>): Double {
+        val qAll = ArabicText.contentTokens(norm)
+        if (qAll.isEmpty()) return 0.0
+        val q = qAll.filter { it in known }.toSet()
+        var best = 0.0
+        for (form in intent.contentForms) {
+            if (form.isEmpty()) continue
+            val overlap = q.intersect(form).size
+            if (overlap == 0) continue
+            var dice = 2.0 * overlap / (q.size + form.size)
+            dice *= q.size.toDouble() / maxOf(1, qAll.size)
+            best = maxOf(best, dice)
+        }
+        var kwHit = 0.0
+        for ((k, w) in intent.def.keywords) {
+            if (ArabicText.stem(ArabicText.normalise(k)) in qAll) kwHit += w
+        }
+        return minOf(1.0, best + minOf(0.30, kwHit * 0.10))
+    }
+
+    private val FOLLOW_UPS = setOf("وكمان", "كمان", "بعدين", "امتي", "امتى", "ليه", "ازاي", "طيب", "تمام", "ماشي")
+
+    private fun contextIntent(state: DialogueState, norm: String, corpus: Corpus): Intent? {
+        if (state.pendingSlot != null && state.lastIntentId != null) {
+            return corpus.byId[state.lastIntentId]
+        }
+        val tokens = ArabicText.tokens(norm)
+        if (tokens.size <= 3 && tokens.any { it in FOLLOW_UPS } && state.lastIntentId != null) {
+            return corpus.byId[state.lastIntentId]
+        }
+        return null
+    }
+
+    // ------------------------------------------------------------------ answer
+
+    private fun within(
+        corpus: Corpus,
+        domain: Domain,
+        m: MatchResult,
+        text: String,
+        state: DialogueState,
+        norm: String,
+        now: LocalDateTime,
+        trace: MutableList<TraceStep>,
+    ): Pair<Reply, DialogueState> {
+        val intent = m.intent
+        if (intent == null || m.score < CLARIFY_MIN) {
+            trace.add(TraceStep("match", "none (${fmt(m.score)})"))
+            return fallback(state, trace, "no match")
+        }
+        if (m.score < domain.answerMin) {
+            trace.add(TraceStep("match", "weak (${fmt(m.score)}) -> ask"))
+            return fallback(state, trace, "weak match")
+        }
+        val runner = m.runnerUp
+        if (runner != null && m.score - runner.score < MARGIN && m.score < 0.95) {
+            val other = corpus.byId[runner.intentId]
+            trace.add(TraceStep("match", "ambiguous ${intent.id} vs ${runner.intentId}"))
+            return Pair(
+                Reply(
+                    "تقصد ${intent.category.ifEmpty { intent.id }} ولا ${other?.category?.ifEmpty { runner.intentId } ?: runner.intentId}؟",
+                    intent.id,
+                    ReplyKind.CLARIFY,
+                    m.score,
+                    m.stage,
+                ),
+                state,
+            )
+        }
+
+        trace.add(TraceStep("match", "${intent.id} ${fmt(m.score)} (${m.stage})"))
+
+        for ((name, value) in extractSlots(text, intent)) {
+            if (!state.slots.containsKey(name)) state.slots[name] = SlotValue(value, "input")
+        }
+
+        for (slot in intent.def.slots) {
+            if (!state.slots.containsKey(slot.name)) {
+                state.lastIntentId = intent.id
+                state.pendingSlot = slot.name
+                trace.add(TraceStep("slots", "missing ${slot.name} -> ask"))
+                return Pair(
+                    Reply(
+                        slot.ask.ifEmpty { "محتاج أعرف ${slot.name}." },
+                        intent.id,
+                        ReplyKind.ASK_SLOT,
+                        m.score,
+                        m.stage,
+                        intent.def.followups,
+                    ),
+                    state,
+                )
+            }
+        }
+
+        state.lastIntentId = intent.id
+        state.lastTopic = intent.category.ifEmpty { intent.id }
+        state.pendingSlot = null
+        val vals = renderValues(intent, state, now)
+        state.lastRender.clear()
+        state.lastRender.putAll(vals)
+        val template = pickVariant(intent.def.replies, norm + intent.id)
+        val reply = Reply(render(template, vals), intent.id, ReplyKind.ANSWER, m.score, m.stage, intent.def.followups)
+        state.lastReplyText = reply.text
+        trace.add(TraceStep("compose", "template=${template.take(40)}"))
+        return Pair(reply, state)
+    }
+
+    private fun fallback(state: DialogueState, trace: MutableList<TraceStep>, why: String): Pair<Reply, DialogueState> {
+        trace.add(TraceStep("fallback", why))
+        return Pair(Reply(pickVariant(FALLBACKS, why), null, ReplyKind.FALLBACK, 0.0, "fallback"), state)
+    }
+
+    // ------------------------------------------------------------ slots + text
+
+    private fun extractSlots(text: String, intent: Intent): Map<String, Any> {
+        val norm = ArabicText.normalise(text)
+        val toks = ArabicText.tokens(norm)
+        val numbers = ArrayList<Pair<Int, Double>>()
+        toks.forEachIndexed { i, t ->
+            if (ArabicText.isNumberToken(t)) {
+                t.replace(",", ".").toDoubleOrNull()?.let { numbers.add(i to it) }
+            }
+        }
+        val used = HashSet<Int>()
+        val out = LinkedHashMap<String, Any>()
+
+        for (slot in intent.def.slots) {
+            if (slot.type == "time" && !out.containsKey(slot.name)) {
+                Values.parseTime(text)?.let { t ->
+                    out[slot.name] = t
+                    numbers.firstOrNull { it.first !in used }?.let { used.add(it.first) }
+                }
+            }
+        }
+        for (slot in intent.def.slots) {
+            if (out.containsKey(slot.name)) continue
+            when (slot.type) {
+                "number" -> numbers.firstOrNull { it.first !in used }?.let {
+                    out[slot.name] = it.second
+                    used.add(it.first)
+                }
+                "text" ->
+                    if (intent.id == "math_calc") {
+                        extractExpression(text)?.let { out[slot.name] = it }
+                    } else if (norm.length > 1) {
+                        out[slot.name] = text.trim()
+                    }
+            }
+        }
+        return out
+    }
+
+    private fun extractExpression(text: String): String? {
+        var s = text.map { if (it in '٠'..'٩') ('0' + (it - '٠')) else it }.joinToString("")
+        s = s.replace("×", "*").replace("÷", "/")
+        s = s.replace(Regex("[\u0623\u0625\u0622\u0671]"), "\u0627").replace("\u0649", "\u064a")
+        for (w in listOf("زائد", "زايد", "زود")) s = s.replace(w, "+")
+        for (w in listOf("ناقص", "ناقس", "طرح")) s = s.replace(w, "-")
+        for (w in listOf("في", "ضرب")) s = s.replace(Regex("(?<![\\u0600-\\u06ff])$w(?![\\u0600-\\u06ff])"), "*")
+        for (w in listOf("علي", "قسمة")) s = s.replace(Regex("(?<![\\u0600-\\u06ff])$w(?![\\u0600-\\u06ff])"), "/")
+        s = s.replace(Regex("[^\\d+\\-*/().\\s]"), " ").replace(Regex("\\s+"), " ").trim()
+        if (!s.any { it.isDigit() }) return null
+        if (!s.any { it in "+-*/" }) return null
+        return s
+    }
+
+    private fun renderValues(intent: Intent, state: DialogueState, now: LocalDateTime): Map<String, String> {
+        val vals = LinkedHashMap<String, String>()
+        for ((k, entry) in state.slots) {
+            vals[k] = when (val v = entry.value) {
+                is Double -> Values.fmtNum(v)
+                else -> v.toString()
+            }
+        }
+        if (intent.id == "math_calc") {
+            val expr = state.slots["expression"]?.value?.toString()
+            if (expr != null) {
+                vals["result"] = Values.evaluate(expr)?.let { Values.fmtNum(it) } ?: "مش قادر أحسبها"
+            }
+        } else if (intent.def.compute != null) {
+            val numeric = HashMap<String, Double>()
+            for ((k, entry) in state.slots) {
+                val v = entry.value
+                if (v is Double) numeric[k] = v
+            }
+            if (intent.def.slots.all { numeric.containsKey(it.name) }) {
+                runCatching { Values.compute(intent.def.compute, numeric, now) }.getOrNull()?.let { vals.putAll(it) }
+            }
+        }
+        val replies = intent.def.replies.joinToString(" ")
+        if ("{clock}" in replies) vals["clock"] = Values.fmtTime(now.hour * 60 + now.minute)
+        if ("{date}" in replies) vals["date"] = Values.isoDate(now)
+        if ("{weekday}" in replies) vals["weekday"] = Values.weekdayName(now.toLocalDate())
+        if ("{last_reply}" in replies) vals["last_reply"] = state.lastReplyText ?: "مفيش رد قبل كده."
+        return vals
+    }
+
+    // -------------------------------------------------------- verify + governor
+
+    private fun verifyAndGovern(
+        corpus: Corpus,
+        reply: Reply,
+        text: String,
+        state: DialogueState,
+        trace: MutableList<TraceStep>,
+    ): Reply {
+        if (reply.kind != ReplyKind.ANSWER) {
+            trace.add(TraceStep("governor", "allow ${reply.kind.name.lowercase()}"))
+            return reply
+        }
+        val intent = reply.intentId?.let { corpus.byId[it] }
+        if (intent == null) return downgrade(reply, trace, "intent not in corpus")
+
+        for (name in PLACEHOLDER.findAll(reply.text).map { it.groupValues[1] }) {
+            if (!state.slots.containsKey(name) && !state.lastRender.containsKey(name)) {
+                return downgrade(reply, trace, "slot $name unfilled")
+            }
+        }
+        val used = HashSet<String>()
+        intent.def.replies.forEach { t -> PLACEHOLDER.findAll(t).forEach { used.add(it.groupValues[1]) } }
+        for (name in used) {
+            if (state.lastRender.containsKey(name)) continue
+            if (intent.id == "math_calc") continue
+            val entry = state.slots[name] ?: return downgrade(reply, trace, "slot $name has no source")
+            if (entry.source !in setOf("input", "state", "computed")) {
+                return downgrade(reply, trace, "slot $name source ${entry.source}")
+            }
+        }
+        if (!numbersGrounded(reply.text, intent, state, text)) {
+            return downgrade(reply, trace, "number not grounded in input")
+        }
+        trace.add(TraceStep("governor", "allow answer"))
+        return reply
+    }
+
+    private fun numbersGrounded(reply: String, intent: Intent, state: DialogueState, text: String): Boolean {
+        val allowed = HashSet<String>()
+        NUM.findAll(text).forEach { allowed.add(it.value) }
+        state.slots.values.forEach { e -> NUM.findAll(e.value.toString()).forEach { allowed.add(it.value) } }
+        state.lastRender.values.forEach { v -> NUM.findAll(v).forEach { allowed.add(it.value) } }
+        intent.def.replies.forEach { t -> NUM.findAll(t).forEach { allowed.add(it.value) } }
+        val found = NUM.findAll(reply).map { it.value }.toSet()
+        return allowed.containsAll(found)
+    }
+
+    private fun downgrade(reply: Reply, trace: MutableList<TraceStep>, why: String): Reply {
+        trace.add(TraceStep("governor", "blocked: $why"))
+        return Reply(
+            "مش متأكد إني أفهم سؤالك صح. تقدر توضحه أكتر؟",
+            reply.intentId,
+            ReplyKind.CLARIFY,
+            reply.score,
+            reply.stage,
+        )
+    }
+
+    companion object {
+        private val PLACEHOLDER = Regex("\\{(\\w+)\\}")
+        private val NUM = Regex("\\d+(?:\\.\\d+)?")
+
+        val FALLBACKS =
+            listOf(
+                "السؤال ده مش عندي. تقدر تقوله بطريقة تانية؟",
+                "معرفش إجابة السؤال ده من اللي متسجل عندي. وضّحلي أكتر؟",
+                "مش لاقي رد مناسب لده. قولي تقصد إيه بالظبط؟",
+            )
+
+        fun pickVariant(replies: List<String>, seed: String): String {
+            if (replies.isEmpty()) return ""
+            val h = seed.hashCode().toLong() and 0xffffffffL
+            return replies[(h % replies.size).toInt()]
+        }
+
+        fun render(template: String, slots: Map<String, String>): String {
+            var out = template
+            for ((k, v) in slots) out = out.replace("{$k}", v)
+            return out
+        }
+
+        private fun round4(v: Double): Double = Math.round(v * 10000.0) / 10000.0
+
+        private fun fmt(v: Double): String = String.format(Locale.US, "%.2f", v)
+    }
+}

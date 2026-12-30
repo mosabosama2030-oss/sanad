@@ -12,25 +12,7 @@ import io.shubham0204.smollmandroid.data.dto.ImportExportChatDTO
 import io.shubham0204.smollmandroid.data.dto.toChat
 import io.shubham0204.smollmandroid.data.dto.toChatMessage
 import io.shubham0204.smollmandroid.memory.MemoryBridge
-import io.shubham0204.smollmandroid.memory.store.MemoryDao
 import io.shubham0204.smollmandroid.memory.store.MemoryRoomStore
-import io.shubham0204.smollmandroid.memory.store.SegmentRow
-import io.shubham0204.smollmandroid.memory.store.SegmentTagRow
-import io.shubham0204.smollmandroid.memory.store.FactRow
-import io.shubham0204.smollmandroid.memory.store.FactVersionRow
-import io.shubham0204.smollmandroid.memory.store.EntityRow
-import io.shubham0204.smollmandroid.memory.store.MentionRow
-import io.shubham0204.smollmandroid.memory.store.RelationRow
-import io.shubham0204.smollmandroid.memory.store.SummaryRow
-import io.shubham0204.smollmandroid.memory.store.ChunkRow
-import io.shubham0204.smollmandroid.memory.store.ChunkSummaryRow
-import io.shubham0204.smollmandroid.memory.store.ContradictionRow
-import io.shubham0204.smollmandroid.memory.store.QualityRow
-import io.shubham0204.smollmandroid.memory.store.PackStateRow
-import io.shubham0204.smollmandroid.memory.store.TombstoneRow
-import io.shubham0204.smollmandroid.memory.store.BonusRow
-import io.shubham0204.smollmandroid.memory.store.PromoTripRow
-import io.shubham0204.smollmandroid.memory.store.IncomeRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.runBlocking
@@ -39,18 +21,8 @@ import java.io.File
 import java.util.Date
 
 @Database(
-    // One flat list. Written as [a, b] + [c, d] the annotation stops being a constant KSP can
-    // read, and the build fails with "this entity is not in the database" while the list looks
-    // complete.
-    entities = [
-        Chat::class, ChatMessage::class, LLMModel::class, Task::class, Folder::class,
-        SegmentRow::class, SegmentTagRow::class, FactRow::class, FactVersionRow::class,
-        EntityRow::class, MentionRow::class, RelationRow::class, SummaryRow::class,
-        ChunkRow::class, ChunkSummaryRow::class, ContradictionRow::class, QualityRow::class,
-        PackStateRow::class, TombstoneRow::class, BonusRow::class, PromoTripRow::class,
-        IncomeRow::class,
-    ],
-    version = 5,
+    entities = [Chat::class, ChatMessage::class, LLMModel::class, Task::class, Folder::class],
+    version = 4,
 )
 @TypeConverters(Converters::class)
 abstract class AppRoomDatabase : RoomDatabase() {
@@ -63,9 +35,6 @@ abstract class AppRoomDatabase : RoomDatabase() {
     abstract fun taskDao(): TaskDao
 
     abstract fun folderDao(): FolderDao
-
-    /** The memory tables live in this same file, so a backup cannot capture half of him. */
-    abstract fun memoryDao(): MemoryDao
 }
 
 private val MIGRATION_1_2 =
@@ -114,10 +83,18 @@ class AppDB(private val context: Context, private val sharedPrefStore: SharedPre
             .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
 
+    /**
+     * Memory lives in its own file. Not for tidiness: his chats are already at version 4, and the
+     * memory tables in that file would need a migration on a database that holds real data. A new
+     * file is created on first open, so there is no upgrade that can throw.
+     */
+    private val memoryDb =
+        Room.databaseBuilder(context, MemoryDb::class.java, "sanad-memory-database").build()
+
     init {
         // The one install. Every store call blocks on purpose (Room refuses a main-thread query),
-        // so the seed runs on its own thread instead of on whoever happened to build this object.
-        MemoryBridge.install(MemoryRoomStore(db, db.memoryDao()))
+        // so the seed runs on its own thread, on the memory connection, not inside anything here.
+        MemoryBridge.install(MemoryRoomStore(memoryDb, memoryDb.memoryDao()))
         thread(name = "sanad-memory-seed") { MemoryBridge.seed() }
     }
 

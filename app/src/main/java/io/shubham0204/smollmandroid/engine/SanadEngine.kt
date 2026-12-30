@@ -150,8 +150,12 @@ class SanadEngine(
             }
             cs.lastRender.clear()
             cs.lastRender.putAll(state.lastRender)
-            cs.prevWasFragment = cs.lastText?.let { contextRules.looksFragment(it) } ?: false
-            cs.prevWasQuestion = cs.lastText?.let { contextRules.looksQuestion(it) } ?: false
+            // The previous message, kept before this one replaces it: the burst rule joins it with
+            // the current message, and reading it after the assignment joined the message with
+            // itself («8 ساعات 8 ساعات»), which is how the burst path corrupted what it assembles.
+            val prevText = cs.lastText
+            cs.prevWasFragment = prevText?.let { contextRules.looksFragment(it) } ?: false
+            cs.prevWasQuestion = prevText?.let { contextRules.looksQuestion(it) } ?: false
             cs.lastText = text
             val nowMs = now.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
             // The burst window is the gap between his messages, so it is measured against the last
@@ -188,7 +192,7 @@ class SanadEngine(
                     }
                 }
                 CtxAction.APPEND_BURST -> {
-                    val joined = ((cs.lastText ?: "") + " " + text).trim()
+                    val joined = ((prevText ?: "") + " " + text).trim()
                     effText = joined
                     norm = ArabicText.normalise(joined)
                     trace.add(TraceStep("burst", "joined: $norm"))

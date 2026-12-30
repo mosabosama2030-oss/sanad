@@ -130,6 +130,10 @@ class SanadEngine(
         if (contextRules != null) {
             val cs = state.context
             cs.turn += 1
+            // The intent that answered last turn was set during that turn, so its turn number is the
+            // one before this. Without this the gap keeps growing and r05_stale_context eventually
+            // treats a live conversation as a dead one.
+            if (state.lastIntentId != null && state.lastReplyText != null) cs.lastIntentTurn = cs.turn - 1
             cs.lastIntentId = state.lastIntentId
             cs.pendingSlot = state.pendingSlot
             // What the last reply was, inferred from what the state kept: a pending slot means the
@@ -157,13 +161,21 @@ class SanadEngine(
                     val last = state.lastReplyText
                     if (last != null) return Answer(Reply(last, state.lastIntentId, ReplyKind.ANSWER, 1.0, "context"), null, null, trace)
                 }
-                CtxAction.RESOLVE_LAST, CtxAction.EXPLAIN_COMPUTE, CtxAction.EXPAND_DETAIL, CtxAction.SIMPLIFY_LAST -> {
+                // A value that answers the slot we just asked for, and a correction of a value he
+                // already gave, are both "answer the last question again with this number in it":
+                // the compose path already replaces a slot value the message carries and recomputes,
+                // so both land on the same pinned intent instead of inventing a second code path.
+                CtxAction.RESOLVE_LAST, CtxAction.FILL_AND_RESOLVE, CtxAction.REPAIR_SLOT,
+                CtxAction.EXPLAIN_COMPUTE, CtxAction.EXPAND_DETAIL, CtxAction.SIMPLIFY_LAST -> {
                     val id = state.lastIntentId
                     val pinned = id?.let { i -> domains.firstNotNullOfOrNull { d -> d.intents.firstOrNull { it.id == i }?.let { d to it } } }
                     if (pinned != null) {
                         trace.add(TraceStep("context", "pinned ${pinned.second.id}"))
                         val (reply, _) = within(pinned.first.corpus, pinned.first, MatchResult(pinned.second, 1.0, "context"), text, state, norm, now, trace)
-                        return Answer(reply, pinned.first.name, reply.intentId, trace)
+                        // The governor runs on this path too: a pinned answer is still an answer,
+                        // and an unfilled {slot} here is the same defect it is anywhere else.
+                        val governed = verifyAndGovern(pinned.first.corpus, reply, text, state, trace)
+                        return Answer(governed, pinned.first.name, governed.intentId, trace)
                     }
                 }
                 CtxAction.CLEAR_AND_ROUTE -> {
@@ -496,8 +508,12 @@ class SanadEngine(
         val used = HashSet<Int>()
         val out = LinkedHashMap<String, Any>()
 
+        // «8 ساعات» is a length, not a clock time. Letting the time parser take the 8 there filled
+        // the start slot with 8:00 and left the hours slot empty, so the engine asked for the hours
+        // it had just been told. A message that names a duration never fills a time slot.
+        val hasDuration = toks.any { it in DURATION_WORDS }
         for (slot in intent.def.slots) {
-            if (slot.type == "time" && !out.containsKey(slot.name)) {
+            if (slot.type == "time" && !out.containsKey(slot.name) && !hasDuration) {
                 Values.parseTime(norm)?.let { t ->
                     out[slot.name] = t
                     numbers.firstOrNull { it.first !in used }?.let { used.add(it.first) }
@@ -522,6 +538,8 @@ class SanadEngine(
         return out
     }
 
+    private val DURATION_WORDS = setOf("ساعة", "ساعات", "ساعتين", "يوم", "أيام", "ايام", "اسبوع", "أسبوع", "شهر")
+
     private fun extractExpression(text: String): String? {
         var s = text.map { if (it in '٠'..'٩') ('0' + (it - '٠')) else it }.joinToString("")
         s = s.replace("×", "*").replace("÷", "/")
@@ -545,7 +563,10 @@ class SanadEngine(
         val vals = LinkedHashMap<String, String>()
         for ((k, entry) in state.slots) {
             vals[k] = when (val v = entry.value) {
-                is Double -> Values.fmtNum(v)
+                // A parsed clock time arrives as a whole number of minutes and a parsed quantity as
+                // a Double, so a Double-only check silently dropped every time slot: shift_end had
+                // the hours, not the start, and answered with an unfilled {end}.
+                is Number -> Values.fmtNum(v.toDouble())
                 else -> v.toString()
             }
         }
@@ -558,7 +579,7 @@ class SanadEngine(
             val numeric = HashMap<String, Double>()
             for ((k, entry) in state.slots) {
                 val v = entry.value
-                if (v is Double) numeric[k] = v
+                if (v is Number) numeric[k] = v.toDouble()
             }
             if (intent.def.slots.all { numeric.containsKey(it.name) }) {
                 runCatching { Values.compute(intent.def.compute, numeric, now, facts) }.getOrNull()?.let { vals.putAll(it) }

@@ -51,6 +51,7 @@ class EntityResolver(private val store: MemoryStore) {
      * Resolve a surface form to one entity, merging variants rather than creating near-duplicates:
      * المعادي and المعادى, مصعب and مصعب., فليت كوماندر and فليت كوماندر.
      */
+    // tx-inherited: called from capture, which opens the transaction around the whole message
     fun resolve(surface: String, type: String, day: String, ts: Long): Entity {
         val key = if (type == "day") "day:$surface" else type + ":" + Text.slug(surface)
         store.entity(key)?.let { e ->

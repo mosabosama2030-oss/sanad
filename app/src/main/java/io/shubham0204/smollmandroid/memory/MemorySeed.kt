@@ -20,6 +20,7 @@ object MemorySeed {
         importIn(store, seeds)
     }
 
+    // tx-inherited: import() opens the transaction and calls this
     private fun importIn(store: MemoryStore, seeds: List<SeedFact>): Report {
         var imported = 0
         var versions = 0

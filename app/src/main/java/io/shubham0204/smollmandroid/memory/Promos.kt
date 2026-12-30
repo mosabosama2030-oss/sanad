@@ -59,7 +59,11 @@ object Promos {
      * and every trip — counted or skipped — is written down with its reason, so a wrong rule shows.
      * A condition we cannot read is not ignored: the trip is held and he is asked.
      */
-    fun countTrip(store: MemoryStore, bonusKey: String, trip: Trip, now: Long, today: LocalDate): Verdict {
+    fun countTrip(store: MemoryStore, bonusKey: String, trip: Trip, now: Long, today: LocalDate): Verdict =
+        store.transaction { countTripIn(store, bonusKey, trip, now, today) }
+
+    // tx-inherited: countTrip() opens the transaction and calls this
+    private fun countTripIn(store: MemoryStore, bonusKey: String, trip: Trip, now: Long, today: LocalDate): Verdict {
         val b = store.bonus(bonusKey) ?: return Verdict(false, "مفيش عرض بالرقم ده")
         fun record(counted: Boolean, reason: String): Verdict {
             store.insertPromoTrip(

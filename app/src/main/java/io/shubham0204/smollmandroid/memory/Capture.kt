@@ -64,6 +64,7 @@ class Capture(
         userMessage: Boolean,
     ): Result = store.transaction { captureIn(chatId, messageId, messageUid, text, ts, userMessage) }
 
+    // tx-inherited: capture() opens the transaction and calls this
     private fun captureIn(
         chatId: Long,
         messageId: Long,
@@ -152,6 +153,7 @@ class Capture(
      * A promo he states, or a counter he moves. Two open promos and no platform named is ambiguous,
      * so it asks instead of picking the one it saw last.
      */
+    // tx-inherited: captureIn opens the transaction and calls this
     private fun promo(text: String, ts: Long, today: LocalDate, said: MutableList<String>, asked: MutableList<String>) {
         when (val intent = PromoCapture.parse(text, ts, today)) {
             is PromoCapture.Intent.New -> {
@@ -201,6 +203,7 @@ class Capture(
     }
 
     /** New value, or a contradiction. There is no third path. */
+    // tx-inherited: captureIn opens the transaction and calls this
     private fun applyTyped(x: Extraction.Typed, seg: Segment, day: String): Pair<Fact?, Contradiction?> {
         val existing = store.fact(x.key)
         if (existing == null || existing.liveVersionId == null) {
@@ -255,6 +258,7 @@ class Capture(
     fun resolveContradiction(c: Contradiction, takeNew: Boolean, day: String = Days.iso(today())): Fact? =
         store.transaction { resolveContradictionIn(c, takeNew, day) }
 
+    // tx-inherited: resolveContradiction opens the transaction and calls this
     private fun resolveContradictionIn(c: Contradiction, takeNew: Boolean, day: String): Fact? {
         val fact = store.fact(c.factKey) ?: return null
         if (takeNew) {

@@ -36,6 +36,13 @@ object MemorySeed {
             val base = store.fact(key)
             if (s.superseded && s.superseded_by != null) {
                 // An older value of a subject that is already here: a version, not a fact.
+                // The guard above tests the .old id, which never exists as a fact, so it cannot
+                // catch a second import. Without this check every launch adds another copy of the
+                // same old value: measured 24 versions after one import, 26 after two.
+                if (store.versions(key).any { it.valueText == s.value && it.dateFrom == s.date_verified }) {
+                    skipped++
+                    continue
+                }
                 val liveDate = base?.dateVerified?.takeIf { it.isNotEmpty() } ?: s.date_verified
                 store.insertVersion(
                     FactVersion(

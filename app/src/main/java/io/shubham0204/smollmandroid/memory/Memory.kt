@@ -2,6 +2,7 @@ package io.shubham0204.smollmandroid.memory
 
 import io.shubham0204.smollmandroid.memory.packs.ChunkingPack
 import io.shubham0204.smollmandroid.memory.packs.EntityPack
+import io.shubham0204.smollmandroid.memory.packs.FactsPack
 import io.shubham0204.smollmandroid.memory.packs.HierarchyPack
 import io.shubham0204.smollmandroid.memory.packs.LongContextPack
 import io.shubham0204.smollmandroid.memory.packs.PromosPack
@@ -32,6 +33,7 @@ class Memory(
 
     val timePack = TimePack()
     val historyPack = HistoryPack()
+    val factsPack = FactsPack()
     val relationsPack = RelationsPack()
     val importancePack = ImportancePack()
     val summaryPack = SummaryPack()
@@ -54,6 +56,7 @@ class Memory(
         timePack,
         summaryPack,
         historyPack,
+        factsPack,
         longContextPack,
     )
 

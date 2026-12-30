@@ -67,7 +67,7 @@ android {
         unitTests.all {
             it.testLogging {
                 showStandardStreams = true
-                exceptionFormat = "full"
+                exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
                 events("passed", "failed", "skipped")
             }
         }

@@ -66,18 +66,23 @@ object MemoryBridge {
     fun inventory(limit: Int = 200): List<String> = m()?.store?.let { io.shubham0204.smollmandroid.memory.packs.Privacy.inventory(it, limit) } ?: emptyList()
 
     /**
-     * The same inventory, with the segment id, because the screen has to be able to delete one note.
-     * It sits next to [inventory] so the two cannot drift into describing different things.
+     * The same list with the id, because [deleteNote] needs an id and [inventory] does not give one:
+     * the screen would have to fetch the list twice and hope both fetches agreed.
      */
     fun notes(limit: Int = 200): List<Pair<Long, String>> =
-        m()?.store?.recentSegments(limit)?.map { it.id to (it.day + " — " + it.text) } ?: emptyList()
+        m()?.store?.let { store ->
+            io.shubham0204.smollmandroid.memory.packs.Privacy.notes(store, limit).map { it.segmentId to it.line }
+        } ?: emptyList()
 
-    /** The people something is stored about, for the «امسح كل حاجة عنه» list on the memory screen. */
-    fun peopleWithMemories(): List<String> =
-        m()?.store?.entities()?.map { it.key }?.filter { it.isNotBlank() }?.distinct()?.sorted() ?: emptyList()
+    /** The people something is stored about, by name, for «امسح كل حاجة عنه». */
+    fun peopleWithMemories(limit: Int = 200): List<String> =
+        m()?.store?.let { store ->
+            io.shubham0204.smollmandroid.memory.packs.Privacy.people(store, limit).map { it.name }.distinct()
+        } ?: emptyList()
 
     fun deleteNote(segmentId: Long): Boolean = m()?.store?.let { io.shubham0204.smollmandroid.memory.packs.Privacy.deleteNote(it, segmentId) } ?: false
 
+    /** Takes the key or the name the people list showed, because that is what the screen has. */
     fun deleteEverythingAbout(entityKey: String): Int = m()?.store?.let { io.shubham0204.smollmandroid.memory.packs.Privacy.deleteEverythingAbout(it, entityKey) } ?: 0
 
     fun wipe(): Map<String, Int> = m()?.store?.let { io.shubham0204.smollmandroid.memory.packs.Privacy.wipe(it) } ?: emptyMap()

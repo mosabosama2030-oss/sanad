@@ -4,6 +4,7 @@
 #   bash tools/run-engine-locally.sh            # both sets
 #   bash tools/run-engine-locally.sh testset    # the 66 real questions
 #   bash tools/run-engine-locally.sh adversarial # the 25 that must never get an invented answer
+#   bash tools/run-engine-locally.sh context     # the 38 context vectors, and a two-turn smoke with the flag on
 #
 # It downloads the Kotlin compiler and the two serialization jars once into /tmp/sanad-runner,
 # pulls a fresh copy of main, and compiles only the engine package. A question answered locally
@@ -29,6 +30,9 @@ mkdir -p src stubs/android/content runner
 cp app/src/main/java/io/shubham0204/smollmandroid/engine/*.kt src/
 rm -f src/MissLog.kt                       # needs org.json; the runner never writes a miss log
 cp -r app/src/main/java/io/shubham0204/smollmandroid/engine/math src/
+mkdir -p app/src/main/assets app/src/test
+cp -r app/src/main/assets/context app/src/main/assets/context 2>/dev/null || true
+cp -r app/src/test/resources app/src/test/resources 2>/dev/null || true
 
 cat > stubs/android/content/Context.kt <<'EOF'
 package android.content
@@ -44,7 +48,10 @@ class AssetManager {
 }
 EOF
 cat > runner/Runner.kt <<'EOF'
+import io.shubham0204.smollmandroid.engine.ContextRules
 import io.shubham0204.smollmandroid.engine.CorpusLoader
+import io.shubham0204.smollmandroid.engine.CtxEntity
+import io.shubham0204.smollmandroid.engine.CtxState
 import io.shubham0204.smollmandroid.engine.DialogueState
 import io.shubham0204.smollmandroid.engine.FactsLoader
 import io.shubham0204.smollmandroid.engine.SanadEngine
@@ -53,7 +60,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -80,6 +90,57 @@ fun main(args: Array<String>) {
             }
         }
         println("TESTSET total=${cases.size} failed=$fail")
+    }
+
+    if (want == "all" || want == "context") {
+        val rules = ContextRules.loadFromDir(File(root, "src/main/assets/context"))
+        val vec = Json.parseToJsonElement(File(root, "src/test/resources/context-vectors.json").readText()).jsonObject["vectors"]!!.jsonArray
+        var cfail = 0
+        for (el in vec) {
+            val v = el.jsonObject
+            val id = v["id"]!!.jsonPrimitive.content
+            val text = v["text"]!!.jsonPrimitive.content
+            val st = CtxState()
+            val s = v["state"]?.jsonObject
+            fun str(k: String): String? = (s?.get(k) as? JsonPrimitive)?.contentOrNull
+            fun num(k: String): Int? = (s?.get(k) as? JsonPrimitive)?.intOrNull
+            fun bool(k: String): Boolean? = (s?.get(k) as? JsonPrimitive)?.booleanOrNull
+            if (s != null) {
+                str("last_intent")?.let { st.lastIntentId = it }
+                num("last_intent_turn")?.let { st.lastIntentTurn = it }
+                num("turn")?.let { st.turn = it }
+                str("pending_slot")?.let { st.pendingSlot = it }
+                str("last_question_kind")?.let { st.lastQuestionKind = it }
+                str("last_reply_kind")?.let { st.lastReplyKind = it }
+                str("last_answer_subject")?.let { st.lastAnswerSubject = it }
+                bool("prev_was_fragment")?.let { st.prevWasFragment = it }
+                bool("within_burst")?.let { if (it) st.lastMessageAtMs = 1L }
+                bool("has_compute")?.let { if (it) st.lastRender["_compute"] = "1" }
+                (s["entities"] as? JsonArray)?.forEach { e ->
+                    if (e is JsonArray) st.entities.add(CtxEntity(e[0].jsonPrimitive.content, (e.getOrNull(1) as? JsonPrimitive)?.contentOrNull))
+                }
+                (s["topic_stack"] as? JsonArray)?.forEach { e -> st.topicStack.add((e as? JsonPrimitive)?.contentOrNull ?: "?") }
+                for (k in listOf("slot_candidates", "topic_slot_matches", "candidate_count")) {
+                    (s[k] as? JsonPrimitive)?.contentOrNull?.let { st.given[k] = it }
+                }
+                bool("grace_pending")?.let { st.given["grace_pending"] = it }
+            }
+            val want = v["expect"]!!.jsonObject["action"]!!.jsonPrimitive.content
+            val got = rules.decide(text, st, 10_000L)
+            if (got.action.name != want) {
+                cfail++
+                println("CTXFAIL $id \"$text\" want=$want got=${got.action.name} (${got.ruleId})")
+            }
+        }
+        println("CONTEXT total=${vec.size} failed=$cfail")
+
+        // The flag on, through the engine: two turns of the same conversation.
+        val st = DialogueState()
+        val e = SanadEngine(domains, null, facts, null, rules)
+        val a1 = e.respond("الشيفت بتاعي هيخلص امتى؟", st)
+        println("SMOKE1 ${a1.reply.kind} ${a1.reply.intentId}")
+        val a2 = e.respond("وكمان؟", st)
+        println("SMOKE2 ${a2.reply.kind} ${a2.reply.intentId} ${a2.trace.filter { it.name == "context" }.map { it.detail }}")
     }
 
     if (want == "all" || want == "adversarial") {

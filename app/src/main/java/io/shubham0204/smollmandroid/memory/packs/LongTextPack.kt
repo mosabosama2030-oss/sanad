@@ -26,6 +26,7 @@ class ChunkingPack : Pack {
     fun index(store: MemoryStore, docId: String, segments: List<Segment>, window: Int = WINDOW, overlap: Int = OVERLAP): List<Chunk> =
         store.transaction { indexIn(store, docId, segments, window, overlap) }
 
+    // tx-inherited: index() opens the transaction and calls this
     private fun indexIn(store: MemoryStore, docId: String, segments: List<Segment>, window: Int, overlap: Int): List<Chunk> {
         if (segments.isEmpty()) return emptyList()
         store.deleteChunksOf(docId)
@@ -57,6 +58,7 @@ class HierarchyPack : Pack {
 
     fun build(store: MemoryStore, docId: String): List<ChunkSummary> = store.transaction { buildIn(store, docId) }
 
+    // tx-inherited: build() opens the transaction and calls this
     private fun buildIn(store: MemoryStore, docId: String): List<ChunkSummary> {
         val chunks = store.chunksOf(docId)
         if (chunks.isEmpty()) return emptyList()

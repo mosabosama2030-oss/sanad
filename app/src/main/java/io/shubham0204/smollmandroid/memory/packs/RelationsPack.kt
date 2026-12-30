@@ -18,6 +18,7 @@ class RelationsPack : Pack {
 
     override val name: String = "relations"
 
+    // tx-inherited: capture opens the transaction around its hooks
     override fun onSegmentCaptured(segment: Segment, entities: List<String>, store: MemoryStore) {
         if (entities.size < 2) return
         val keys = entities.distinct().sorted()

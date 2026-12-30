@@ -30,7 +30,11 @@ class TimePack : Pack {
     }
 
     /** Built once per period and kept; invalidated when a segment it quoted is deleted. */
-    fun summaryOf(level: String, period: String, store: MemoryStore, today: LocalDate): Summary? {
+    fun summaryOf(level: String, period: String, store: MemoryStore, today: LocalDate): Summary? =
+        store.transaction { summaryOfIn(level, period, store, today) }
+
+    // tx-inherited: summaryOf() opens the transaction and calls this
+    private fun summaryOfIn(level: String, period: String, store: MemoryStore, today: LocalDate): Summary? {
         store.summary(level, period)?.let { if (it.text.isNotEmpty()) return it }
         val range = Days.range(level, period) ?: return null
         val zone = ZoneId.systemDefault()

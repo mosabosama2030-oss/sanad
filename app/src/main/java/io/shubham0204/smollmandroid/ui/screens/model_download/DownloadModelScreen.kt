@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +50,11 @@ fun DownloadModelScreen(
     onHFModelSelectClick: () -> Unit,
     onNextSectionClick: () -> Unit,
     onDownloadModelClick: (Int) -> Unit,
+    /**
+     * Non-null when the corpus engine is on: a model is then only needed for free-form chat, so the
+     * way into the chat is offered here instead of being hidden behind a multi-gigabyte download.
+     */
+    onContinueWithoutModel: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var selectedPopularModelIndex by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -56,6 +62,33 @@ fun DownloadModelScreen(
         modifier = modifier.padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        if (onContinueWithoutModel != null) {
+            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "مش لازم موديل عشان تبدأ",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        "الردود الجاهزة والمواعيد والحساب بيشتغلوا من غير موديل. الموديل محتاج للكلام الحر بس، " +
+                            "وتقدر تنزّله من هنا في أي وقت.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(
+                        onClick = onContinueWithoutModel,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Text("ادخل المحادثة من غير موديل")
+                    }
+                }
+            }
+        }
         Column {
             Text(
                 text = stringResource(R.string.download_model_step_title),

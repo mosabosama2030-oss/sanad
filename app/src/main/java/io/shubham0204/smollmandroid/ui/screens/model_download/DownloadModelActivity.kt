@@ -50,6 +50,9 @@ import androidx.navigation.toRoute
 import io.shubham0204.hf_model_hub_api.HFModelInfo
 import io.shubham0204.hf_model_hub_api.HFModelTree
 import io.shubham0204.smollmandroid.R
+import io.shubham0204.smollmandroid.data.DEFAULT_ENGINE_MODE
+import io.shubham0204.smollmandroid.data.KEY_ENGINE_MODE
+import io.shubham0204.smollmandroid.data.SharedPrefStore
 import io.shubham0204.smollmandroid.ui.components.AppAlertDialog
 import io.shubham0204.smollmandroid.ui.components.AppBarTitleText
 import io.shubham0204.smollmandroid.ui.components.AppProgressDialog
@@ -65,6 +68,7 @@ import kotlin.reflect.typeOf
 class DownloadModelActivity : ComponentActivity() {
     private var openChatScreen: Boolean = true
     private val viewModel: DownloadModelsViewModel by inject()
+    private val sharedPrefStore: SharedPrefStore by inject()
 
     @Serializable
     data class ViewModelRoute(
@@ -140,7 +144,16 @@ class DownloadModelActivity : ComponentActivity() {
                     }
                     composable<DownloadModelRoute> {
                         AddNewModelScreen(
-                            onHFModelSelectClick = { navController.navigate(HfModelSelectRoute) }
+                            onHFModelSelectClick = { navController.navigate(HfModelSelectRoute) },
+                            // With the corpus engine on, the chat works without any model, so this
+                            // screen must not be the only way in. Null keeps the old screen exactly
+                            // as it was when the app is in model mode.
+                            onContinueWithoutModel =
+                                if (sharedPrefStore.get(KEY_ENGINE_MODE, DEFAULT_ENGINE_MODE)) {
+                                    { openChatActivity() }
+                                } else {
+                                    null
+                                },
                         )
                     }
                 }
@@ -171,7 +184,10 @@ class DownloadModelActivity : ComponentActivity() {
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun AddNewModelScreen(onHFModelSelectClick: () -> Unit) {
+    private fun AddNewModelScreen(
+        onHFModelSelectClick: () -> Unit,
+        onContinueWithoutModel: (() -> Unit)? = null,
+    ) {
         var addNewModelStep by remember { mutableStateOf(AddNewModelStep.DownloadModel) }
         SmolLMAndroidTheme {
             Scaffold(
@@ -209,6 +225,7 @@ class DownloadModelActivity : ComponentActivity() {
                         AddNewModelStep.DownloadModel -> {
                             DownloadModelScreen(
                                 onHFModelSelectClick = onHFModelSelectClick,
+                                onContinueWithoutModel = onContinueWithoutModel,
                                 onNextSectionClick = {
                                     addNewModelStep = AddNewModelStep.ImportModel
                                 },

@@ -21,6 +21,10 @@ concurrency:
 
 jobs:
   test:
+    # The schema step below pushes what the build emitted back to the branch. The token is the
+    # job's own, it dies with the run, and it is scoped to this repository.
+    permissions:
+      contents: write
     name: testDebugUnitTest
     runs-on: ubuntu-latest
     timeout-minutes: 75
@@ -84,6 +88,27 @@ jobs:
               for e in db["entities"]:
                   print(f"TABLE {e['tableName']} :: {e['createSql']}")
           PY
+
+      # The migration has to be written against Room's own output, so the emitted schema goes back
+      # into the tree from the build that produced it. A file copied out of a log is a copy, and a
+      # copy that drifts is a migration tested against something that is not the thing.
+      - name: Commit the emitted Room schema
+        if: always()
+        continue-on-error: true
+        run: |
+          if ! ls app/schemas/*.json >/dev/null 2>&1; then
+            echo "no schema emitted on this tree - nothing to commit"
+            exit 0
+          fi
+          git config user.name "sanad-ci"
+          git config user.email "sanad-ci@users.noreply.github.com"
+          git add app/schemas
+          if git diff --cached --quiet; then
+            echo "schema already in the tree - nothing to commit"
+            exit 0
+          fi
+          git commit -m "Room schema, as the build emitted it [skip ci]"
+          git push origin "HEAD:${{ github.head_ref || github.ref_name }}"
 
       - name: Keep the report
         if: always()

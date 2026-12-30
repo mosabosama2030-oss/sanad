@@ -10,7 +10,7 @@ class InMemoryStore : MemoryStore {
     private val bonuses = LinkedHashMap<String, Bonus>()
     private val promoTrips = ArrayList<PromoTrip>()
     private val incomes = ArrayList<IncomeEntry>()
-    private val entities = LinkedHashMap<String, Entity>()
+    private val entities = LinkedHashMap<String, MemoryEntity>()
     private val mentions = ArrayList<Mention>()
     private val relations = ArrayList<Relation>()
     private val summaries = LinkedHashMap<String, Summary>()
@@ -105,6 +105,9 @@ class InMemoryStore : MemoryStore {
     override fun segmentsOfMessage(messageUid: String): List<Segment> =
         segments.values.filter { it.messageUid == messageUid }.sortedBy { it.ordinal }
 
+    override fun segmentsOfChat(chatId: Long, limit: Int): List<Segment> =
+        segments.values.filter { it.chatId == chatId }.sortedBy { it.ts }.take(limit)
+
     override fun segmentCount(): Int = segments.size
 
     override fun deleteSegments(ids: List<Long>) {
@@ -181,23 +184,25 @@ class InMemoryStore : MemoryStore {
 
     override fun incomesOfDay(day: String): List<IncomeEntry> = incomes.filter { it.day == day }
 
+    override fun allIncomes(limit: Int): List<IncomeEntry> = incomes.take(limit)
+
     override fun bonus(key: String): Bonus? = bonuses[key]
 
-    override fun insertEntity(e: Entity): Long {
+    override fun insertEntity(e: MemoryEntity): Long {
         val id = if (e.id > 0) e.id else next()
         entities[e.key] = e.copy(id = id)
         return id
     }
 
-    override fun updateEntity(e: Entity) {
+    override fun updateEntity(e: MemoryEntity) {
         entities[e.key] = e
     }
 
-    override fun entity(key: String): Entity? = entities[key]
+    override fun entity(key: String): MemoryEntity? = entities[key]
 
-    override fun entities(): List<Entity> = entities.values.toList()
+    override fun entities(): List<MemoryEntity> = entities.values.toList()
 
-    override fun entitiesOfType(type: String): List<Entity> = entities.values.filter { it.type == type }
+    override fun entitiesOfType(type: String): List<MemoryEntity> = entities.values.filter { it.type == type }
 
     override fun insertMention(m: Mention): Long {
         val id = next()

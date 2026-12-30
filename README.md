@@ -283,3 +283,11 @@ The following features/tasks are planned for the future releases of the app:
   from the desktop to the mobile device for inference
 - Integrate [Android-Doc-QA](https://github.com/shubham0204/Android-Document-QA) for on-device RAG-based question answering from documents
 - Check if llama.cpp can be compiled to use Vulkan for inference on Android devices (and use the mobile GPU)
+## Before you commit
+
+Never paste prose into a command whose last argument is a redirect or a filename. The redirect target
+swallows the tail of the pasted text, and the file lands with a name like
+`... وممرّ لكل مadversarial.json`, which fails the build in `:app:extractDebugUnitTestJavaRes` because
+the entry name holds characters a zip entry cannot carry. After touching `app/src/test/resources`,
+check it holds exactly four files: `adversarial.json`, `context-vectors.json`, `regression.json`,
+`testset.json`.

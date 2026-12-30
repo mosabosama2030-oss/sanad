@@ -172,9 +172,12 @@ fun ManageServerScreen(
     val selectedModel = uiState.availableModels.find { it.id == selectedModelId }
         ?: uiState.availableModels.firstOrNull()
     val modelNameForCurl = serverState.loadedModelName ?: selectedModel?.name ?: "default"
+    val serverToken = serverState.config.token
+    val needsToken = selectedHost != "127.0.0.1" && serverToken.isNotBlank()
+    val authHeader = if (needsToken) "\n          -H \"Authorization: Bearer $serverToken\" \\" else ""
     val curlCommand = """
         curl $baseUrl/chat/completions \
-          -H "Content-Type: application/json" \
+          -H "Content-Type: application/json" \${authHeader}
           -d '{
             "model": "$modelNameForCurl",
             "messages": [{"role": "user", "content": "Hello!"}],
@@ -229,6 +232,7 @@ fun ManageServerScreen(
                 )
 
                 ServerConfigurationCard(
+                    serverToken = serverToken,
                     availableModels = uiState.availableModels,
                     selectedModel = selectedModel,
                     selectedHost = selectedHost,
@@ -435,6 +439,7 @@ private fun ServerActionSection(
 
 @Composable
 private fun ServerConfigurationCard(
+    serverToken: String,
     availableModels: List<LLMModel>,
     selectedModel: LLMModel?,
     selectedHost: String,
@@ -470,6 +475,7 @@ private fun ServerConfigurationCard(
 
             NetworkBindingSelector(
                 selectedHost = selectedHost,
+                serverToken = serverToken,
                 enabled = !isRunning,
                 onHostSelected = onHostSelected,
             )
@@ -555,6 +561,7 @@ private fun ModelSelectorSection(
 @Composable
 private fun NetworkBindingSelector(
     selectedHost: String,
+    serverToken: String,
     enabled: Boolean,
     onHostSelected: (String) -> Unit,
 ) {
@@ -596,6 +603,20 @@ private fun NetworkBindingSelector(
                 )
             },
         )
+    }
+    if (selectedHost != "127.0.0.1") {
+        Text(
+            "أي جهاز على نفس الشبكة يقدر يوصل للسيرفر. كل طلب لازم يكون معاه توكن، " +
+                "والطلبات من غيره بتترفض.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+        if (serverToken.isNotBlank()) {
+            Text(
+                "التوكن: $serverToken",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
     }
 }
 

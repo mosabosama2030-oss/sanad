@@ -60,6 +60,18 @@ android {
     buildFeatures {
         compose = true
     }
+    // A failing test has to say what it is. Without this Gradle prints a file and a line number and
+    // swallows the assertion message and every println, so each red build costs a round of guessing.
+    // The load test also prints its numbers here, which is the only place they become visible.
+    testOptions {
+        unitTests.all {
+            it.testLogging {
+                showStandardStreams = true
+                exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                events("passed", "failed", "skipped")
+            }
+        }
+    }
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -83,6 +95,9 @@ kotlin {
 
 ksp {
     arg("KOIN_CONFIG_CHECK", "true")
+    // Record every schema version. Without this the store ships at version 1 with nothing written
+    // down, and no future migration can be tested against what people actually have on their phones.
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 dependencies {
@@ -129,6 +144,7 @@ dependencies {
     implementation("androidx.room:room-runtime:$roomVersion")
     ksp("androidx.room:room-compiler:$roomVersion")
     implementation("androidx.room:room-ktx:$roomVersion")
+    testImplementation("androidx.room:room-testing:$roomVersion")
 
     // compose-icons: Feather icons pack
     // https://github.com/DevSrSouza/compose-icons
@@ -159,6 +175,8 @@ dependencies {
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.ui.test.junit4)
+    androidTestImplementation("androidx.room:room-testing:$roomVersion")
+
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
 }

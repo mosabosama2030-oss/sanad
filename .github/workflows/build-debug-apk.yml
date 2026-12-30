@@ -51,6 +51,9 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Storage lint (static Room check, no gradle, 0.3s)
+        run: python3 room_lint.py .
+
       - name: Set up JDK 21
         uses: actions/setup-java@v5
         with:
@@ -273,3 +276,16 @@ jobs:
           done
           echo "publish failed after 3 attempts"
           exit 1
+
+      # A tag that never moves: one release per named commit, from a branch ref only, so a pull
+      # request's merge ref can never be pinned. sanad-debug stays the moving latest.
+      - name: Pinned release for a named commit
+        if: startsWith(github.ref, 'refs/heads/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TAG="sanad-$(echo "${GITHUB_SHA}" | cut -c1-7)"
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG is already pinned"; exit 0; fi
+          gh release create "$TAG" dist/*.apk --title "sanad ${TAG#sanad-}" --prerelease \
+            --notes "Debug builds from ${GITHUB_SHA} on ${GITHUB_REF_NAME}. This tag is never rewritten; the moving latest is sanad-debug."

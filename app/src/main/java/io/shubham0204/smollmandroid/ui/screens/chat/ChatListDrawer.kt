@@ -91,6 +91,7 @@ import compose.icons.feathericons.Plus
 import compose.icons.feathericons.PlusSquare
 import compose.icons.feathericons.Server
 import compose.icons.feathericons.Settings
+import compose.icons.feathericons.Shield
 import io.shubham0204.smollmandroid.R
 import io.shubham0204.smollmandroid.data.Chat
 import io.shubham0204.smollmandroid.data.Folder
@@ -103,6 +104,7 @@ import io.shubham0204.smollmandroid.ui.preview.dummyFolders
 import io.shubham0204.smollmandroid.ui.screens.chat.dialogs.createFolderOptionsDialog
 import io.shubham0204.smollmandroid.ui.screens.manage_asr.ManageASRActivity
 import io.shubham0204.smollmandroid.ui.screens.manage_server.ManageServerActivity
+import io.shubham0204.smollmandroid.ui.screens.memory.MemoryActivity
 import io.shubham0204.smollmandroid.ui.screens.manage_tasks.ManageTasksActivity
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
@@ -117,6 +119,7 @@ private fun PreviewChatsAndFoldersList() {
             folders = dummyFolders.toImmutableList(),
             onManageTasksClick = {},
             onManageServerClick = {},
+            onMemoryClick = {},
             onGlobalSettingsClick = {},
             onItemClick = {},
             onDeleteFolderClick = {},
@@ -202,6 +205,12 @@ fun DrawerUI(
                     }
                     onCloseDrawer()
                 },
+                onMemoryClick = {
+                    Intent(context, MemoryActivity::class.java).also {
+                        context.startActivity(it)
+                    }
+                    onCloseDrawer()
+                },
                 onGlobalSettingsClick = {
                     onCloseDrawer()
                     onGlobalSettingsClick()
@@ -239,6 +248,7 @@ private fun ChatsAndFoldersList(
     onManageTasksClick: () -> Unit,
     onManageASRClick: () -> Unit,
     onManageServerClick: () -> Unit,
+    onMemoryClick: () -> Unit,
     onGlobalSettingsClick: () -> Unit,
     onItemClick: (Chat) -> Unit,
     onDeleteFolderClick: (Folder) -> Unit,
@@ -274,6 +284,21 @@ private fun ChatsAndFoldersList(
             )
             Text(
                 stringResource(R.string.chat_drawer_manage_tasks),
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.fillMaxWidth().padding(8.dp),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().clickable { onMemoryClick() },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                FeatherIcons.Shield,
+                contentDescription = "الذاكرة",
+                tint = MaterialTheme.colorScheme.secondary,
+            )
+            Text(
+                "الذاكرة",
                 style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.fillMaxWidth().padding(8.dp),
             )

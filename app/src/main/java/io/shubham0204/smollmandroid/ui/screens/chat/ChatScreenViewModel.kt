@@ -46,7 +46,11 @@ import io.shubham0204.smollmandroid.llm.ModelsRepository
 import io.shubham0204.smollmandroid.llm.SmolLMManager
 import io.shubham0204.smollmandroid.data.DEFAULT_ENGINE_MODE
 import io.shubham0204.smollmandroid.data.KEY_ENGINE_MODE
+import io.shubham0204.smollmandroid.engine.ContextRules
+import io.shubham0204.smollmandroid.engine.CorpusLoader
 import io.shubham0204.smollmandroid.engine.DialogueState
+import io.shubham0204.smollmandroid.engine.FactsLoader
+import io.shubham0204.smollmandroid.engine.ReplyKind
 import io.shubham0204.smollmandroid.engine.SanadEngine
 import io.shubham0204.smollmandroid.llm.speech2text.AudioTranscriptionService
 import io.shubham0204.smollmandroid.services.ImportExportChatService
@@ -58,6 +62,7 @@ import io.shubham0204.smollmandroid.ui.screens.manage_asr.SETTING_KEY_SPEECH2TEX
 import io.shubham0204.smollmandroid.ui.screens.manage_asr.availableASRModels
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
+import io.shubham0204.smollmandroid.memory.MemoryBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -66,6 +71,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.koin.android.annotation.KoinViewModel
 import java.util.Date
@@ -245,6 +251,13 @@ class ChatScreenViewModel(
         val model =
             if (chat.llmModelId == -1L) null else modelsRepository.getModelFromId(chat.llmModelId)
         if (model == null) {
+            // Engine mode answers from the corpus and needs no model file at all. The first screen
+            // of an assistant that works offline must not be a dialog asking him to download
+            // something for a mode he is not using.
+            if (_uiState.value.engineMode) {
+                onComplete(ModelLoadingState.SUCCESS)
+                return
+            }
             if (chat.llmModelId != -1L) {
                 val updatedChat = chat.copy(llmModelId = -1L, llmModel = null)
                 appDB.updateChat(updatedChat)
@@ -793,38 +806,108 @@ class ChatScreenViewModel(
 
     private fun deleteMessage(messageId: Long) {
         renderedMessageCache.remove(messageId)
+        // The uid is read before the row goes. Memory keeps segments, tags, mentions and any
+        // summary that quoted this message, all keyed by that uid; without this call the chat says
+        // the message is gone and the memory still holds every word of it.
+        val uid = appDB.messageUid(messageId)
+        // Memory first, then the chat row. Two database files means no transaction spans them, so
+        // one of the two orders survives a crash and the other does not: deleting the row first
+        // leaves the words in memory, searchable and quotable, with nothing to repair them. This
+        // way a crash leaves the message in the chat, and capture is idempotent per uid, so it is
+        // re-captured. A visible failure beats an invisible one - do not "fix" this back to
+        // children-first, which is the right order only inside a single database.
+        if (uid != null) {
+            runBlocking(Dispatchers.IO) { MemoryBridge.onMessageDeleted(uid) }
+        }
         appDB.deleteMessage(messageId)
     }
 
-    private val sanadEngine by lazy { SanadEngine(context) }
+    // The context layer is data in assets/context: 38 ordered rules with the marker, shape and
+    // reference files beside them. ContextRules reads that data from a directory or from strings,
+    // so the four files are read here and handed to parse. A load that throws leaves the engine
+    // exactly as it shipped and says so in the log, rather than shipping a context layer that is
+    // not there. Verified against the same shift transcripts with the layer off: unchanged.
+    private val sanadEngine by lazy {
+        val rules =
+            runCatching {
+                ContextRules.parse(
+                    markersJson = assetText("context/markers.json"),
+                    rulesJson = assetText("context/rules.json"),
+                    referencesJson = assetText("context/references.json"),
+                    ellipsisJson = assetText("context/ellipsis.json"),
+                )
+            }.onFailure {
+                Log.e("[ChatScreenViewModel]", "context layer not loaded: ${it.message}")
+            }.getOrNull()
+        SanadEngine(CorpusLoader.load(context), null, FactsLoader.load(context), null, rules)
+    }
+
+    private fun assetText(path: String): String =
+        context.assets.open(path).bufferedReader().use { it.readText() }
+
     private val dialogueStates = HashMap<Long, DialogueState>()
 
     private fun sendUserQuery(query: String, addMessageToDB: Boolean = true) {
         val chat = uiState.value.chat
-        // Update the 'dateUsed' attribute of the current Chat instance
-        // when a query is sent by the user
+        // One unit: touch the chat, clear it if it is a stateless task, and store the message.
+        // These were three separate writes, so a crash between them left a chat marked as used with
+        // no message in it, or a task still holding the previous turn.
         chat.dateUsed = Date()
-        appDB.updateChat(chat)
-
-        if (chat.isTask) {
-            // If the chat is a 'task', delete all existing messages
-            // to maintain the 'stateless' nature of the task
-            appDB.deleteMessages(chat.id)
-        }
-
-        if (addMessageToDB) {
-            appDB.addUserMessage(chat.id, query)
+        val userRow = appDB.beginUserTurn(chat, query, addMessageToDB)
+        if (userRow != null) {
+            // Memory is told about the row insertMessage handed back, never about "the newest row
+            // in the chat". Every store call blocks, so this runs on IO and never on the thread
+            // that drew the screen; a question it wants to ask comes back as a message to show.
+            viewModelScope.launch(Dispatchers.IO) {
+                val asked = MemoryBridge.onUserMessage(
+                    chat.id, userRow.id, userRow.uid, userRow.message, userRow.createdAt,
+                )
+                if (asked != null) appDB.addAssistantMessage(chat.id, asked)
+            }
         }
         if (uiState.value.engineMode) {
-            // The corpus engine answers here: deterministic, offline, no model file involved.
-            viewModelScope.launch {
-                val state = dialogueStates.getOrPut(chat.id) { DialogueState() }
-                val answer = withContext(Dispatchers.Default) { sanadEngine.respond(query, state) }
-                appDB.addAssistantMessage(chat.id, answer.reply.text)
-            }
-            return
+            answerWithCorpusEngine(chat, query)
+        } else {
+            answerWithModel(chat, query)
         }
+    }
 
+    /** The corpus engine answers here: deterministic, offline, no model file involved. */
+    private fun answerWithCorpusEngine(chat: Chat, query: String) {
+        viewModelScope.launch {
+            // Memory answers when it is holding a contradiction or when this message is the answer
+            // to a question it asked. It used to answer before the engine had even looked at the
+            // message, and that order swallowed questions the engine can compute: a chat holding
+            // two ordinary notes about his shift made «الشيفت بتاعي هيخلص امتى؟» come back as a dump
+            // of those notes, and the engine never saw the turn, so its slots never filled. Both
+            // are asked now. A reply the engine recognises (ANSWER or ASK_SLOT) is the one shown,
+            // unless memory is waiting on an answer of its own; memory answers everything the
+            // engine cannot place. Nothing on this path touches the network.
+            val pendingBefore = withContext(Dispatchers.IO) { MemoryBridge.pendingQuestion(chat.id) }
+            val remembered = withContext(Dispatchers.IO) { MemoryBridge.handle(chat.id, query) }
+            val engineReply =
+                withContext(Dispatchers.Default) {
+                    val state = dialogueStates.getOrPut(chat.id) { DialogueState() }
+                    sanadEngine.respond(query, state).reply
+                }
+            val engineOwns =
+                pendingBefore == null &&
+                    (engineReply.kind == ReplyKind.ANSWER || engineReply.kind == ReplyKind.ASK_SLOT)
+            val text =
+                when {
+                    engineOwns -> engineReply.text
+                    remembered != null -> remembered
+                    else -> engineReply.text
+                }
+            val reply = appDB.addAssistantMessage(chat.id, text)
+            withContext(Dispatchers.IO) {
+                MemoryBridge.onAssistantReply(chat.id, reply.id, reply.uid, reply.message, reply.createdAt)
+            }
+        }
+    }
+
+    /** The model answers here, when a model file is loaded and engine mode is off. */
+    private fun answerWithModel(chat: Chat, query: String) {
         _uiState.update { it.copy(isGeneratingResponse = true, renderedPartialResponse = null) }
         smolLMManager.getResponse(
             query,
@@ -905,13 +988,19 @@ class ChatScreenViewModel(
 
     private fun deleteChat(chat: Chat) {
         stopGeneration()
+        // The chat and its messages go together, children first, in one transaction. Memory is told
+        // too: it holds every segment of every message in this chat, and a delete that leaves those
+        // behind means the chat is gone from the screen and still quotable in the memory.
+        // Memory first, for the same reason as deleteMessage: the two files share no transaction,
+        // and a chat whose words survive in memory is a lie the settings screen tells.
+        runBlocking(Dispatchers.IO) { MemoryBridge.onChatDeleted(chat.id) }
         appDB.deleteChat(chat)
-        appDB.deleteMessages(chat.id)
         switchChat(appDB.loadDefaultChat())
     }
 
     private fun deleteChatMessages(chat: Chat) {
         stopGeneration()
+        runBlocking(Dispatchers.IO) { MemoryBridge.onChatDeleted(chat.id) }
         appDB.deleteMessages(chat.id)
     }
 

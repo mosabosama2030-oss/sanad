@@ -105,7 +105,7 @@ class OpenAIServerService : Service() {
 
             ACTION_START_SERVER -> {
                 val port = intent.getIntExtra(EXTRA_PORT, 8080)
-                val host = intent.getStringExtra(EXTRA_HOST) ?: "0.0.0.0"
+                val host = intent.getStringExtra(EXTRA_HOST) ?: LOOPBACK
                 val modelId = intent.getLongExtra(EXTRA_MODEL_ID, -1L)
                 val contextSize = intent.getLongExtra(EXTRA_CONTEXT_SIZE, 2048L)
                 val numThreads = intent.getIntExtra(EXTRA_NUM_THREADS, 4)
@@ -119,7 +119,7 @@ class OpenAIServerService : Service() {
                 )
 
                 val ip = OpenAIServerManager.detectLocalIpAddress()
-                val displayHost = if (host == "0.0.0.0") ip else host
+                val displayHost = if (host == "0.0.0.0" || host.isEmpty()) ip else host
                 val endpointUrl = "http://$displayHost:$port/v1"
                 startForeground(
                     NOTIFICATION_ID,

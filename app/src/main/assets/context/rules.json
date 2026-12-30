@@ -55,11 +55,12 @@
       "when": {
         "prev_was_fragment": true,
         "within_burst": true,
-        "is_fragment": true
+        "is_fragment": true,
+        "has_pending_slot": false
       },
       "then": {
         "action": "APPEND_BURST",
-        "note": "شغل مصعب: كلمة، رقم، وبعدها سؤال. بنضم قبل التصنيف"
+        "note": "شغل مصعب: كلمة، رقم، وبعدها سؤال. بنضم قبل التصنيف — ولو فيه سلوت مستني رد، الرسالة دي إجابة مش جزء من فكرة"
       }
     },
     {

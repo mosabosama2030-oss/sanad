@@ -42,4 +42,7 @@ interface FolderDao {
 
     @Query("DELETE FROM Folder WHERE id = :folderId")
     suspend fun deleteFolder(folderId: Long)
+
+    @Query("SELECT COUNT(*) FROM Folder WHERE id = :folderId")
+    suspend fun countFolder(folderId: Long): Long
 }

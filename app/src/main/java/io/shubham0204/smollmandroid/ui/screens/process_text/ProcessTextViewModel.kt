@@ -27,6 +27,7 @@ import compose.icons.feathericons.Maximize2
 import compose.icons.feathericons.RefreshCw
 import io.shubham0204.smollm.SmolLM
 import io.shubham0204.smollmandroid.data.AppDB
+import io.shubham0204.smollmandroid.data.ChatMessage
 import io.shubham0204.smollmandroid.data.LLMModel
 import io.shubham0204.smollmandroid.data.SharedPrefStore
 import io.shubham0204.smollmandroid.data.Task
@@ -387,18 +388,29 @@ class ProcessTextViewModel(
         val model =
             state.models.firstOrNull { it.name == state.activeModelName } ?: resolveSelectedModel()
         val chatName = state.activeActionName?.take(40)?.ifBlank { null } ?: "Quick Action"
+        val now = System.currentTimeMillis()
+        val messages =
+            buildList {
+                add(ChatMessage(message = state.selectedText, isUserMessage = true, createdAt = now))
+                if (state.responseText.isNotBlank()) {
+                    add(
+                        ChatMessage(
+                            message = state.responseText,
+                            isUserMessage = false,
+                            createdAt = now,
+                        ),
+                    )
+                }
+            }
+        // The chat and both messages land together or not at all.
         val newChat =
-            appDB.addChat(
+            appDB.addChatWithMessages(
                 chatName = chatName,
                 chatTemplate = model?.chatTemplate ?: "",
                 systemPrompt = state.activeSystemPrompt,
                 llmModelId = model?.id ?: -1L,
-                isTask = false,
+                messages = messages,
             )
-        appDB.addUserMessage(newChat.id, state.selectedText)
-        if (state.responseText.isNotBlank()) {
-            appDB.addAssistantMessage(newChat.id, state.responseText)
-        }
         return newChat.id
     }
 

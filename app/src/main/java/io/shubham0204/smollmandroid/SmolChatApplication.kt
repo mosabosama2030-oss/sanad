@@ -17,6 +17,7 @@
 package io.shubham0204.smollmandroid
 
 import android.app.Application
+import io.shubham0204.smollmandroid.data.PendingRestore
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.startKoin
 import org.koin.ksp.generated.module
@@ -24,6 +25,10 @@ import org.koin.ksp.generated.module
 class SmolChatApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        // A staged restore is applied here or not at all: this runs before Koin exists and before
+        // anything opens a database, so the two files are swapped while nothing holds them. Doing it
+        // from a screen would swap files under live Room handles, which looks restored and is not.
+        PendingRestore.apply(this)
         startKoin {
             androidContext(this@SmolChatApplication)
             modules(KoinAppModule().module)

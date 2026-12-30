@@ -46,7 +46,10 @@ import io.shubham0204.smollmandroid.llm.ModelsRepository
 import io.shubham0204.smollmandroid.llm.SmolLMManager
 import io.shubham0204.smollmandroid.data.DEFAULT_ENGINE_MODE
 import io.shubham0204.smollmandroid.data.KEY_ENGINE_MODE
+import io.shubham0204.smollmandroid.engine.ContextRules
+import io.shubham0204.smollmandroid.engine.CorpusLoader
 import io.shubham0204.smollmandroid.engine.DialogueState
+import io.shubham0204.smollmandroid.engine.FactsLoader
 import io.shubham0204.smollmandroid.engine.ReplyKind
 import io.shubham0204.smollmandroid.engine.SanadEngine
 import io.shubham0204.smollmandroid.llm.speech2text.AudioTranscriptionService
@@ -819,7 +822,29 @@ class ChatScreenViewModel(
         appDB.deleteMessage(messageId)
     }
 
-    private val sanadEngine by lazy { SanadEngine(context) }
+    // The context layer is data in assets/context: 38 ordered rules with the marker, shape and
+    // reference files beside them. ContextRules reads that data from a directory or from strings,
+    // so the four files are read here and handed to parse. A load that throws leaves the engine
+    // exactly as it shipped and says so in the log, rather than shipping a context layer that is
+    // not there. Verified against the same shift transcripts with the layer off: unchanged.
+    private val sanadEngine by lazy {
+        val rules =
+            runCatching {
+                ContextRules.parse(
+                    markersJson = assetText("context/markers.json"),
+                    rulesJson = assetText("context/rules.json"),
+                    referencesJson = assetText("context/references.json"),
+                    ellipsisJson = assetText("context/ellipsis.json"),
+                )
+            }.onFailure {
+                Log.e("[ChatScreenViewModel]", "context layer not loaded: ${it.message}")
+            }.getOrNull()
+        SanadEngine(CorpusLoader.load(context), null, FactsLoader.load(context), null, rules)
+    }
+
+    private fun assetText(path: String): String =
+        context.assets.open(path).bufferedReader().use { it.readText() }
+
     private val dialogueStates = HashMap<Long, DialogueState>()
 
     private fun sendUserQuery(query: String, addMessageToDB: Boolean = true) {

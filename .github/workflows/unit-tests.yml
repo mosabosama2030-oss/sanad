@@ -67,6 +67,24 @@ jobs:
           tail -25 /tmp/test.log
           exit $STATUS
 
+      # The Room schema is emitted by ksp during the compile above. Artifacts are not readable
+      # from here, but the job log is, so the DDL Room itself generated is printed where a person
+      # writing the migration can copy it instead of hand-writing it.
+      - name: Memory schema DDL, when present
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, json
+          files = sorted(glob.glob("app/schemas/*.json"))
+          if not files:
+              print("no app/schemas/*.json on this tree yet - nothing to print")
+          for f in files:
+              db = json.load(open(f))["database"]
+              print(f"SCHEMA {f} version={db['version']} identity={db['identityHash']}")
+              for e in db["entities"]:
+                  print(f"TABLE {e['tableName']} :: {e['createSql']}")
+          PY
+
       - name: Keep the report
         if: always()
         uses: actions/upload-artifact@v4

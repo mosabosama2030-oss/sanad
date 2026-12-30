@@ -15,6 +15,29 @@ object MathBrain {
         val text = MathText.toAsciiDigits(raw).trim()
         if (text.isEmpty()) return null
 
+        // Two equations in one sentence must not be poured into one parser: each is solved on its
+        // own, and when one of them cannot be solved the answer is a question, not a parse error.
+        if (text.count { it == '=' } > 1) {
+            val parts =
+                text.split(Regex("\\s+و\\s+|\\s*[،,]\\s*"))
+                    .map { it.trim() }
+                    .filter { it.contains('=') }
+            if (parts.size > 1) {
+                val answers = parts.map { solveSingle(it) }
+                return if (answers.all { it != null }) {
+                    MathAnswer(answers.joinToString("\n\n") { it!!.text }, "equation")
+                } else {
+                    MathAnswer(
+                        "السؤال فيه ${parts.size} معادلات. أحسب أنهي واحدة: ${parts.joinToString(" ولا ")}؟",
+                        "ask",
+                    )
+                }
+            }
+        }
+        return solveSingle(text)
+    }
+
+    private fun solveSingle(text: String): MathAnswer? {
         solveEquation(text)?.let { return it }
         solvePercentOf(text)?.let { return it }
         solveWhatPercent(text)?.let { return it }
@@ -36,6 +59,12 @@ object MathBrain {
                 append(" = ")
                 append(Rational.format(value))
                 if (!value.isInteger()) {
+                    // The exact fraction is the answer; the decimal is a convenience. Money maths
+                    // that shows only 0.3 hides that it was three tenths, so both are printed.
+                    append(" = ")
+                    append(value.num)
+                    append("/")
+                    append(value.den)
                     append("  (")
                     append(Units.round(value.toDouble(), 4))
                     append(")")
@@ -215,9 +244,22 @@ object MathBrain {
         val nums = NUMBER.findAll(t).mapNotNull { it.value.toDoubleOrNull() }.toList()
         if (nums.size < 2) return null
 
-        val subtracty = listOf("صرفت", "فاضل", "باقي", "خصم", "مشيت من", "اتأخرت", "خدت")
+        val subtracty = listOf("صرفت", "فاضل", "باقي", "خصم", "مشيت", "اتأخرت", "خدت")
         val dividey = listOf("للتر", "لكل", "على كل", "لكل واحد", "في اللتر")
         val money = listOf("جنيه", "جنية", "ج.م", "EGP")
+
+        // «١٠٠ على ٤» is how a per-trip rate is said, so a number on both sides of «على» is a
+        // division and nothing else. A number only after «على» («مشيت على ٤») is not.
+        val onDivision =
+            Regex("(\\d+(?:\\.\\d+)?)\\s*على\\s*(\\d+(?:\\.\\d+)?)").find(t)
+        if (onDivision != null) {
+            val a = onDivision.groupValues[1].toDoubleOrNull()
+            val b = onDivision.groupValues[2].toDoubleOrNull()
+            if (a != null && b != null) {
+                if (b == 0.0) return MathAnswer("مينفعش أقسم على صفر.", "error")
+                return MathAnswer("${Units.round(a)} ÷ ${Units.round(b)} = ${Units.round(a / b, 4)}", "word_problem")
+            }
+        }
 
         if (dividey.any { t.contains(it) }) {
             val a = nums[0]

@@ -133,20 +133,25 @@ class LongContextPack : Pack {
     private val RECALL_WORDS = listOf("فاكر", "افتكر", "قلتلي", "قلتلى", "كنا اتكلمنا", "كنا قلنا", "من زمان", "قبل كده عن", "قولت ايه عن")
 
     override fun answer(question: String, ctx: Pack.Context): MemoryAnswer? {
-        val q = Text.contentWords(question)
-        if (q.isEmpty()) return null
-        val qSet = q.toSet()
-        val candidates = ctx.store.recentSegments(CANDIDATES).filter { it.userMessage }
+        val asked = Text.contentWords(question)
+        if (asked.isEmpty()) return null
+        // A question word is not a topic: it never matches anything, so it stays out of the query.
+        val wh = asked.any { Text.isWh(it) }
+        val qSet = asked.filterNot { Text.isWh(it) }.map { Text.loose(it) }.toSet()
+        if (qSet.isEmpty()) return null
+        // His questions are not things he told me: quoting one back as an answer to the same
+        // question is worse than saying nothing.
+        val candidates = ctx.store.recentSegments(CANDIDATES).filter { it.userMessage && !it.isQuestion }
         if (candidates.isEmpty()) return null
 
         val df = HashMap<String, Int>()
-        for (s in candidates) for (w in Text.contentWords(s.text).toSet()) df[w] = (df[w] ?: 0) + 1
+        for (s in candidates) for (w in Text.contentWords(s.text).map { Text.loose(it) }.toSet()) df[w] = (df[w] ?: 0) + 1
         val n = candidates.size.toDouble()
 
         data class Hit(val s: Segment, val score: Double, val matched: Int)
         val hits = ArrayList<Hit>()
         for (s in candidates) {
-            val words = Text.contentWords(s.text).toSet()
+            val words = Text.contentWords(s.text).map { Text.loose(it) }.toSet()
             var score = 0.0
             var matched = 0
             for (w in qSet) {
@@ -165,9 +170,13 @@ class LongContextPack : Pack {
 
         val top = hits.first()
         val askedRecall = RECALL_WORDS.any { Text.normalise(question).contains(it) }
-        val strong = top.matched >= 2 || top.score >= STRONG
+        // A question that asks when, where, who or how much names one thing and asks about it, so
+        // one match on that thing is enough. Without this a single-word note scores below WEAK and
+        // «امتى هسافر؟» gets nothing while the note saying he travels sits in the store.
+        val oneIsEnough = wh && top.matched >= 1
+        val strong = top.matched >= 2 || top.score >= STRONG || oneIsEnough
         if (!askedRecall && !strong) return null
-        if (top.score < WEAK && !askedRecall) return null
+        if (!askedRecall && top.score < WEAK && !oneIsEnough) return null
 
         val sb = StringBuilder()
         val chosen = hits.take(3).sortedBy { it.s.ts }

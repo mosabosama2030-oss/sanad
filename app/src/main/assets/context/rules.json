@@ -46,7 +46,8 @@
     "SET_TOPIC_AND_ASK": "نحط الموضوع الحالي ونسأل عن المطلوب منه",
     "FILL_FROM_TOPIC": "نملأ السلوت الوحيد المطابق في الموضوع الحالي ونكمّل",
     "ASK_IF_NO_INTENT": "بعد المطابقة: لو مفيش intent للكائن ده، سؤال صريح + MissLog (ممنوع رقم مخترع)",
-    "ASK_AFTER_GRACE": "نسأل بعد مهلة ٢٠٠٠ مللي؛ لو وصلت تكملة في المهلة نلغي السؤال ونضمها للـburst"
+    "ASK_AFTER_GRACE": "نسأل بعد مهلة ٢٠٠٠ مللي؛ لو وصلت تكملة في المهلة نلغي السؤال ونضمها للـburst",
+    "ANSWER_NEW_THEN_REASK": "نكمّل السؤال الجديد ونجاوبه، وبعدها نرجّع نسأل نفس الـslot اللي كان مستني"
   },
   "rules": [
     {
@@ -370,7 +371,8 @@
         "shape": [
           "fragment_value",
           "bare_day",
-          "bare_distance"
+          "bare_distance",
+          "bare_duration"
         ],
         "has_last_intent": false
       },
@@ -386,7 +388,8 @@
         "shape": [
           "fragment_value",
           "bare_day",
-          "bare_distance"
+          "bare_distance",
+          "bare_duration"
         ],
         "topic_slot_matches": "1"
       },
@@ -400,7 +403,8 @@
         "shape": [
           "fragment_value",
           "bare_day",
-          "bare_distance"
+          "bare_distance",
+          "bare_duration"
         ],
         "topic_slot_matches": "many"
       },

@@ -257,8 +257,8 @@ class SanadEngine(private val domains: List<Domain>, private val source: CorpusS
         if (state.pendingSlot != null && state.lastIntentId != null) {
             val looksLikeAnswer =
                 toks.size <= 4 ||
-                    Values.parseNumber(text) != null ||
-                    Values.parseTime(text) != null
+                    Values.parseNumber(norm) != null ||
+                    Values.parseTime(norm) != null
             if (looksLikeAnswer) return corpus.byId[state.lastIntentId]
         }
         val tokens = ArabicText.tokens(norm)
@@ -370,7 +370,7 @@ class SanadEngine(private val domains: List<Domain>, private val source: CorpusS
 
         for (slot in intent.def.slots) {
             if (slot.type == "time" && !out.containsKey(slot.name)) {
-                Values.parseTime(text)?.let { t ->
+                Values.parseTime(norm)?.let { t ->
                     out[slot.name] = t
                     numbers.firstOrNull { it.first !in used }?.let { used.add(it.first) }
                 }

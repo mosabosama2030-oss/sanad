@@ -443,9 +443,13 @@ class SanadEngine(
             }
         }
         val replies = intent.def.replies.joinToString(" ")
-        if ("{clock}" in replies) vals["clock"] = Values.fmtTime(now.hour * 60 + now.minute)
-        if ("{date}" in replies) vals["date"] = Values.isoDate(now)
-        if ("{weekday}" in replies) vals["weekday"] = Values.weekdayName(now.toLocalDate())
+        // Only fill these when the compute did not already answer them. «بكرة {date}» asked for
+        // tomorrow and was given today, because this overwrote what date_tomorrow had just computed
+        // — a wrong number that passes the governor because it looks grounded. A declared compute
+        // always wins over a default fill.
+        if ("{clock}" in replies && !vals.containsKey("clock")) vals["clock"] = Values.fmtTime(now.hour * 60 + now.minute)
+        if ("{date}" in replies && !vals.containsKey("date")) vals["date"] = Values.isoDate(now)
+        if ("{weekday}" in replies && !vals.containsKey("weekday")) vals["weekday"] = Values.weekdayName(now.toLocalDate())
         if ("{last_reply}" in replies) vals["last_reply"] = state.lastReplyText ?: "مفيش رد قبل كده."
         return vals
     }

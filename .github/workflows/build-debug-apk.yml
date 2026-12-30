@@ -169,7 +169,8 @@ jobs:
           chmod +x gradlew
           set +e
           if [ "${{ matrix.abi }}" = "universal" ]; then
-            TASK=":app:assembleDebug"
+            # the corpus is the product: its own test set has to pass before an APK publishes
+            TASK=":app:testDebugUnitTest :app:assembleDebug"
             ABI_FLAG=""
           elif [ "${{ matrix.abi }}" = "release" ]; then
             TASK=":app:assembleRelease"

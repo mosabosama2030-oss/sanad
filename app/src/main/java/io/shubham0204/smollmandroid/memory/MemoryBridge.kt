@@ -57,6 +57,28 @@ object MemoryBridge {
     fun assumption(subject: String): String? = m()?.facts()?.assumption(subject)
 
     // ---- settings screens ----------------------------------------------------------------------
+    //
+    // What each store read hands back, in the store's own vocabulary. It is written here because a
+    // screen is written by someone who never opens the store, and three of these are easy to read
+    // as something they are not:
+    //
+    //   recentSegments(limit, chatId)  newest first, both sides of the conversation: his words and
+    //                                  Sanad's replies are all segments. Segment.id is what
+    //                                  deleteNote takes.
+    //   segmentsOfChat(chatId)         every segment of one chat, oldest first, no cap. It feeds
+    //                                  deletes, so it must not be capped.
+    //   entities()                     every type, not people: person, place, project and day.
+    //                                  Keys are "type:slug", so "person:مراتي" is a key, not a name.
+    //   entitiesOfType("person")       people only. This is the one a person list wants.
+    //   mentionsOf(entityKey)          the segments that named that entity, newest first. Deleting
+    //                                  the entity deletes those segments, so a place's key here
+    //                                  means notes about a place go with it.
+    //   factsLive()                    current facts only, one live version each. factsAll() adds
+    //                                  the superseded ones, and a key ending in .old is an archived
+    //                                  value: readable as history, never a subject to bind to.
+    //   versions(key)                  that fact's history, oldest first. A correction is two
+    //                                  versions of one key, never two keys with one version each.
+    //   counts()                       rows per table, for the screens that report what is stored.
     fun setPack(name: String, enabled: Boolean) {
         m()?.setPack(name, enabled)
     }

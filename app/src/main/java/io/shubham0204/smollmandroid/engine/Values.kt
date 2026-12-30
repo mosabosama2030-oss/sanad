@@ -351,8 +351,11 @@ object Values {
                     out["price"] = fmtNum(price)
                     out["rate"] = fmtNum(rate)
                     out["cut"] = fmtNum(cut)
+                    // The «fee» slot holds the DiDi BONUS, not a deduction: it is credited to him on
+                    // the trip. net = price - commission + bonus. Subtracting it here made a 30 EGP
+                    // trip with a 12 bonus read 15.6 instead of 39.6.
                     out["fee"] = fmtNum(n("fee"))
-                    out["net"] = fmtNum(price - cut - n("fee"))
+                    out["net"] = fmtNum(price - cut + n("fee"))
                 }
             }
             "compare_platforms" -> {
@@ -360,7 +363,7 @@ object Values {
                 if (didiRate != null) {
                     val price = n("price")
                     val uberNet = price
-                    val didiNet = price - price * didiRate / 100.0 - n("fee")
+                    val didiNet = price - price * didiRate / 100.0 + n("fee")
                     out["uber_net"] = fmtNum(uberNet)
                     out["didi_net"] = fmtNum(didiNet)
                     out["better"] = if (uberNet >= didiNet) "أوبر" else "ديدي"
@@ -381,7 +384,7 @@ object Values {
                     out["price"] = fmtNum(n("price"))
                     out["fee"] = fmtNum(n("fee"))
                     out["fuel"] = fmtNum(fuel)
-                    out["profit"] = fmtNum(n("price") - n("fee") - fuel)
+                    out["profit"] = fmtNum(n("price") + n("fee") - fuel)
                 }
             }
             "trips_left" -> {

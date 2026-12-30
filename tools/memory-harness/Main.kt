@@ -575,6 +575,20 @@ fun main(args: Array<String>) {
         chunks > 0 && level0 == chunks && f.store.chunksOf("docx").isNotEmpty()
     }
 
+    check("a promo count that throws leaves the counter and the trip log untouched") {
+        val f = Fx(day)
+        val faulty = object : MemoryStore by f.store {
+            override fun insertPromoTrip(t: PromoTrip): Long = throw IllegalStateException("boom")
+        }
+        val threw = try { Promos.countTrip(faulty, "uber.100_10", Promos.Trip(price = 20.0), ts(day, 10), day); false } catch (e: IllegalStateException) { true }
+        threw && f.store.bonus("uber.100_10")!!.progressCount == 0 && f.store.promoTrips("uber.100_10").isEmpty()
+    }
+    check("no multi-write path in the package is outside a transaction") {
+        val violations = TransactionAudit.scan(java.io.File("src"))
+        if (violations.isNotEmpty()) violations.forEach { println("      violation: ${it.file} ${it.function} writes=${it.writes} loops=${it.loops}") }
+        violations.isEmpty()
+    }
+
     println()
     println("passed=$passed failed=$failed")
     if (failures.isNotEmpty()) {

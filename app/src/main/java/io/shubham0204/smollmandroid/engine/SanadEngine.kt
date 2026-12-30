@@ -22,6 +22,12 @@ data class DialogueState(
     val slots: MutableMap<String, SlotValue> = mutableMapOf(),
     var lastReplyText: String? = null,
     val lastRender: MutableMap<String, String> = mutableMapOf(),
+    /**
+     * What the last few turns were. It lives here so a conversation is one object: the engine
+     * reads it, the context rules read it, and a caller that keeps a DialogueState keeps the
+     * thread. It changes nothing unless a ContextRules is passed to the engine.
+     */
+    val context: CtxState = CtxState(),
 )
 
 enum class ReplyKind { ANSWER, CLARIFY, FALLBACK, ASK_SLOT }
@@ -72,6 +78,11 @@ class SanadEngine(
     private val facts: Map<String, Double> = emptyMap(),
     /** His notes. Null means a recall question asks instead of pretending it found nothing. */
     private val search: MessageSearch? = null,
+    /**
+     * The context layer, off by default. Null means the pipeline is exactly the one that shipped:
+     * no rule is evaluated, no state is read, no reply changes. Pass ContextRules to turn it on.
+     */
+    private val contextRules: ContextRules? = null,
 ) {
 
     constructor(context: Context) : this(CorpusLoader.load(context), null, FactsLoader.load(context), null)
@@ -115,6 +126,67 @@ class SanadEngine(
             return Answer(Reply(m.text, "math_brain", kind, 1.0, "math"), "math", null, trace)
         }
 
+        // ---- context layer: what this message means given the one before it
+        if (contextRules != null) {
+            val cs = state.context
+            cs.turn += 1
+            // The intent that answered last turn was set during that turn, so its turn number is the
+            // one before this. Without this the gap keeps growing and r05_stale_context eventually
+            // treats a live conversation as a dead one.
+            if (state.lastIntentId != null && state.lastReplyText != null) cs.lastIntentTurn = cs.turn - 1
+            cs.lastIntentId = state.lastIntentId
+            cs.pendingSlot = state.pendingSlot
+            // What the last reply was, inferred from what the state kept: a pending slot means the
+            // engine asked for it, a last reply without one means it answered, neither means the
+            // fallback asked him to rephrase.
+            cs.lastReplyKind = when {
+                state.pendingSlot != null && state.lastReplyText != null -> "ASK_SLOT"
+                state.lastReplyText != null -> "ANSWER"
+                else -> "none"
+            }
+            cs.lastRender.clear()
+            cs.lastRender.putAll(state.lastRender)
+            cs.prevWasFragment = cs.lastText?.let { contextRules.looksFragment(it) } ?: false
+            cs.prevWasQuestion = cs.lastText?.let { contextRules.looksQuestion(it) } ?: false
+            cs.lastText = text
+            val decision = contextRules.decide(text, cs, now.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli())
+            trace.add(TraceStep("context", "${decision.action.name} ${decision.ruleId}"))
+
+            val askText = decision.ask ?: "وضّحلي أكتر؟"
+            when (decision.action) {
+                CtxAction.PASS -> Unit
+                CtxAction.ASK, CtxAction.REASK_SLOT, CtxAction.ASK_AFTER_GRACE ->
+                    return Answer(Reply(askText, state.lastIntentId, ReplyKind.CLARIFY, 1.0, "context"), null, null, trace)
+                CtxAction.REPEAT_LAST, CtxAction.CONFIRM_LAST -> {
+                    val last = state.lastReplyText
+                    if (last != null) return Answer(Reply(last, state.lastIntentId, ReplyKind.ANSWER, 1.0, "context"), null, null, trace)
+                }
+                // A value that answers the slot we just asked for, and a correction of a value he
+                // already gave, are both "answer the last question again with this number in it":
+                // the compose path already replaces a slot value the message carries and recomputes,
+                // so both land on the same pinned intent instead of inventing a second code path.
+                CtxAction.RESOLVE_LAST, CtxAction.FILL_AND_RESOLVE, CtxAction.REPAIR_SLOT,
+                CtxAction.EXPLAIN_COMPUTE, CtxAction.EXPAND_DETAIL, CtxAction.SIMPLIFY_LAST -> {
+                    val id = state.lastIntentId
+                    val pinned = id?.let { i -> domains.firstNotNullOfOrNull { d -> d.intents.firstOrNull { it.id == i }?.let { d to it } } }
+                    if (pinned != null) {
+                        trace.add(TraceStep("context", "pinned ${pinned.second.id}"))
+                        val (reply, _) = within(pinned.first.corpus, pinned.first, MatchResult(pinned.second, 1.0, "context"), text, state, norm, now, trace)
+                        // The governor runs on this path too: a pinned answer is still an answer,
+                        // and an unfilled {slot} here is the same defect it is anywhere else.
+                        val governed = verifyAndGovern(pinned.first.corpus, reply, text, state, trace)
+                        return Answer(governed, pinned.first.name, governed.intentId, trace)
+                    }
+                }
+                CtxAction.CLEAR_AND_ROUTE -> {
+                    state.pendingSlot = null
+                    state.lastIntentId = null
+                    trace.add(TraceStep("context", "cleared, routing"))
+                }
+                else -> trace.add(TraceStep("context", "${decision.action.name} not wired yet, routing normally"))
+            }
+        }
+
         // ---- stage 1: which domain
         val domainScores =
             domains.map { d -> Triple(d, match(d.corpus, text, state), d.name) }
@@ -154,7 +226,15 @@ class SanadEngine(
                 .map { t -> Triple(t, match(t.corpus, text, state), t.name) }
                 .sortedWith(compareByDescending<Triple<TopicBrain, MatchResult, String>> { it.second.score }.thenBy { it.third })
         val bestTopic = topicScores.firstOrNull()
-        if (bestTopic != null && bestTopic.second.score >= bestTopic.first.answerMin) {
+        // A topic may only narrow the field when it is a confident, unambiguous choice. shift_target
+        // matched «الشيفت بتاعي هيخلص الساعة كام» at 0.69 and took the question away from work/shifts,
+        // where shift_end lives, so the shift-end question was answered with a clarify about targets.
+        // If the topic's own match is ambiguous, or no better than what the whole domain found, the
+        // domain keeps the field and every intent in it stays reachable.
+        val topicAmbiguous =
+            bestTopic?.second?.runnerUp?.let { bestTopic.second.score - it.score < MARGIN } ?: false
+        val topicBeatsDomain = bestTopic != null && bestTopic.second.score > domainMatch.score
+        if (bestTopic != null && bestTopic.second.score >= bestTopic.first.answerMin && !topicAmbiguous && topicBeatsDomain) {
             corpus = bestTopic.first.corpus
             chosenMatch = bestTopic.second
             topicName = bestTopic.first.name
@@ -343,7 +423,18 @@ class SanadEngine(
             return fallback(state, trace, "weak match")
         }
         val runner = m.runnerUp
-        if (runner != null && m.score - runner.score < MARGIN && m.score < 0.95) {
+        // A clarify that offers the same answer twice is worse than no question: two intents in one
+        // topic share a category label, so «تقصد الهدف ولا الهدف؟» is what the user saw. When the
+        // labels do not differ, the choice is not one the user can make, so the top match answers.
+        val label = intent.category.ifEmpty { intent.id }
+        val otherLabel = runner?.let { corpus.byId[it.intentId] }?.category?.ifEmpty { runner.intentId } ?: runner?.intentId
+        val labelsDiffer = otherLabel != null && otherLabel != label
+        if (runner != null && m.score - runner.score < MARGIN && m.score < 0.95 && !labelsDiffer) {
+            // The two candidates cannot be told apart by the question we would ask, so a weak match
+            // among them is not evidence: ask him to rephrase instead of picking one.
+            if (m.score < 0.85) return fallback(state, trace, "ambiguous, same label")
+        }
+        if (runner != null && m.score - runner.score < MARGIN && m.score < 0.95 && labelsDiffer) {
             val other = corpus.byId[runner.intentId]
             trace.add(TraceStep("match", "ambiguous ${intent.id} vs ${runner.intentId}"))
             return Pair(
@@ -362,8 +453,21 @@ class SanadEngine(
 
         // A value the message carries replaces what was there. Keeping the first value meant
         // «لو بدأت ٢ العصر» then «لو بدأت ١٠ الصبح» still computed from 2pm.
+        //
+        // A bare hour from 1 to 6 is the afternoon, because that is what it means to a driver, and
+        // the reply says so in its own words («لو بدأت 3 بعد الظهر») so he can see the reading and
+        // correct it with one word. The slot's source records that it was assumed, so the trace and
+        // the tests can tell an assumption from a figure he gave.
+        val bareHour = ArabicText.tokens(norm).none { it in CLOCK_WORDS }
         for ((name, value) in extractSlots(text, intent)) {
-            state.slots[name] = SlotValue(value, "input")
+            val isTimeSlot = intent.def.slots.firstOrNull { it.name == name }?.type == "time"
+            val mins = (value as? Number)?.toInt()
+            if (isTimeSlot && bareHour && mins != null && mins in 60..360) {
+                state.slots[name] = SlotValue(mins + 720, "assumed")
+                trace.add(TraceStep("assume", "$name=+12h (bare hour read as afternoon)"))
+            } else {
+                state.slots[name] = SlotValue(value, "input")
+            }
         }
 
         for (slot in intent.def.slots) {
@@ -417,8 +521,12 @@ class SanadEngine(
         val used = HashSet<Int>()
         val out = LinkedHashMap<String, Any>()
 
+        // «8 ساعات» is a length, not a clock time. Letting the time parser take the 8 there filled
+        // the start slot with 8:00 and left the hours slot empty, so the engine asked for the hours
+        // it had just been told. A message that names a duration never fills a time slot.
+        val hasDuration = toks.any { it in DURATION_WORDS }
         for (slot in intent.def.slots) {
-            if (slot.type == "time" && !out.containsKey(slot.name)) {
+            if (slot.type == "time" && !out.containsKey(slot.name) && !hasDuration) {
                 Values.parseTime(norm)?.let { t ->
                     out[slot.name] = t
                     numbers.firstOrNull { it.first !in used }?.let { used.add(it.first) }
@@ -443,6 +551,10 @@ class SanadEngine(
         return out
     }
 
+    private val CLOCK_WORDS = setOf("الصبح", "العصر", "الظهر", "بالليل", "المغرب", "الفجر", "الصباح", "بليل", "الليل")
+
+    private val DURATION_WORDS = setOf("ساعة", "ساعات", "ساعتين", "يوم", "أيام", "ايام", "اسبوع", "أسبوع", "شهر")
+
     private fun extractExpression(text: String): String? {
         var s = text.map { if (it in '٠'..'٩') ('0' + (it - '٠')) else it }.joinToString("")
         s = s.replace("×", "*").replace("÷", "/")
@@ -466,7 +578,10 @@ class SanadEngine(
         val vals = LinkedHashMap<String, String>()
         for ((k, entry) in state.slots) {
             vals[k] = when (val v = entry.value) {
-                is Double -> Values.fmtNum(v)
+                // A parsed clock time arrives as a whole number of minutes and a parsed quantity as
+                // a Double, so a Double-only check silently dropped every time slot: shift_end had
+                // the hours, not the start, and answered with an unfilled {end}.
+                is Number -> Values.fmtNum(v.toDouble())
                 else -> v.toString()
             }
         }
@@ -479,7 +594,7 @@ class SanadEngine(
             val numeric = HashMap<String, Double>()
             for ((k, entry) in state.slots) {
                 val v = entry.value
-                if (v is Double) numeric[k] = v
+                if (v is Number) numeric[k] = v.toDouble()
             }
             if (intent.def.slots.all { numeric.containsKey(it.name) }) {
                 runCatching { Values.compute(intent.def.compute, numeric, now, facts) }.getOrNull()?.let { vals.putAll(it) }
@@ -541,7 +656,7 @@ class SanadEngine(
             if (state.lastRender.containsKey(name)) continue
             if (intent.id == "math_calc") continue
             val entry = state.slots[name] ?: return downgrade(reply, trace, "slot $name has no source")
-            if (entry.source !in setOf("input", "state", "computed")) {
+            if (entry.source !in setOf("input", "state", "computed", "assumed")) {
                 return downgrade(reply, trace, "slot $name source ${entry.source}")
             }
         }

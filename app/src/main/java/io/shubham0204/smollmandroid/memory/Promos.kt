@@ -25,10 +25,12 @@ object Promos {
         val atRisk: Boolean,
     )
 
-    fun standing(b: Bonus, today: LocalDate): Standing {
+    fun standing(b: Bonus, today: LocalDate, now: Long = 0L): Standing {
         val done = b.progressCount.coerceAtMost(if (b.targetCount > 0) b.targetCount else b.progressCount)
         val remaining = (b.targetCount - done).coerceAtLeast(0)
-        val expired = b.expiresOn.isNotEmpty() && (Days.parse(b.expiresOn)?.isBefore(today) ?: false)
+        val expired =
+            (b.expiresAt > 0 && now > 0 && now > b.expiresAt) ||
+                (b.expiresOn.isNotEmpty() && (Days.parse(b.expiresOn)?.isBefore(today) ?: false))
         val status =
             when {
                 b.targetCount > 0 && done >= b.targetCount -> Bonus.STATUS_ACHIEVED
@@ -41,8 +43,10 @@ object Promos {
                 b.valueMin != null && b.valueMax != null -> "${Text.arabic(fmt(b.valueMin))}–${Text.arabic(fmt(b.valueMax))} ${b.unit}"
                 else -> b.valueText
             }
-        val atRisk = status == Bonus.STATUS_IN_PROGRESS && remaining > 0 && b.expiresOn.isNotEmpty() &&
-            (Days.parse(b.expiresOn)?.let { java.time.temporal.ChronoUnit.DAYS.between(today, it) <= 1 } ?: false)
+        val atRisk = status == Bonus.STATUS_IN_PROGRESS && remaining > 0 && (
+            (b.expiresAt > 0 && b.expiresAt - (now.takeIf { it > 0 } ?: System.currentTimeMillis()) <= DAY_MS) ||
+                (b.expiresOn.isNotEmpty() && (Days.parse(b.expiresOn)?.let { java.time.temporal.ChronoUnit.DAYS.between(today, it) <= 1 } ?: false))
+            )
         return Standing(b.key, b.platform, b.title, done, b.targetCount, remaining, b.valueText, status, b.expiresOn, gain, atRisk)
     }
 
@@ -55,14 +59,15 @@ object Promos {
     }
 
     /** The one line the app shows him: where he stands, what he gains, what he loses. */
-    fun line(b: Bonus, today: LocalDate): String {
-        val s = standing(b, today)
+    fun line(b: Bonus, today: LocalDate, now: Long = 0L): String {
+        val s = standing(b, today, now)
         return when (s.status) {
             Bonus.STATUS_ACHIEVED -> "${s.platform}: خلصته — ${s.gainIfFinished} في جيبك."
             Bonus.STATUS_MISSED -> "${s.platform}: فات — كان ${s.gainIfFinished} وضاع."
             else -> {
                 val tail = if (s.atRisk) " والعرض بينتهي قريب، باقي ${Text.arabic(s.remaining.toString())} بس." else ""
-                "${s.platform}: ${Text.arabic(s.done.toString())} من ${Text.arabic(s.target.toString())} — باقي ${Text.arabic(s.remaining.toString())}، ومكسبهم ${s.gainIfFinished}.$tail"
+                val unit = if (b.unitLabel.isEmpty()) "" else " " + b.unitLabel
+                "${s.platform.ifEmpty { "العرض" }}: ${Text.arabic(s.done.toString())} من ${Text.arabic(s.target.toString())}$unit — باقي ${Text.arabic(s.remaining.toString())}، ومكسبهم ${s.gainIfFinished}.$tail"
             }
         }
     }
@@ -89,6 +94,8 @@ object Promos {
                 unit = "EGP",
             ),
         )
+
+    const val DAY_MS = 24L * 60 * 60 * 1000
 
     private fun fmt(v: Double): String = if (v == Math.floor(v) && !v.isInfinite()) v.toLong().toString() else v.toString()
 }

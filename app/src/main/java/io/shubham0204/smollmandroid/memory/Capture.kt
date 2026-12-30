@@ -21,6 +21,8 @@ class Capture(
         val facts: List<Fact>,
         val asked: List<String>,
         val contradiction: Contradiction?,
+        /** Things worth telling him plainly: a promo recorded, a counter moved. */
+        val said: List<String> = emptyList(),
     ) {
         val stored: Boolean get() = segments.isNotEmpty()
     }
@@ -77,6 +79,7 @@ class Capture(
         val segments = ArrayList<Segment>(spans.size)
         val facts = ArrayList<Fact>()
         val asked = ArrayList<String>()
+        val said = ArrayList<String>()
         var contradiction: Contradiction? = null
         val resolver = EntityResolver(store)
         val extractor = buildExtractor()
@@ -115,6 +118,7 @@ class Capture(
             }
 
             if (userMessage) {
+                promo(span.text, ts, now, said, asked)
                 for (x in extractor.extract(seg)) {
                     when (x) {
                         is Extraction.Typed -> {
@@ -141,7 +145,53 @@ class Capture(
 
             for (p in hooks()) if (p.enabled(store)) p.onSegmentCaptured(seg, entityKeys, store)
         }
-        return Result(segments, facts, asked, contradiction)
+        return Result(segments, facts, asked, contradiction, said)
+    }
+
+    /**
+     * A promo he states, or a counter he moves. Two open promos and no platform named is ambiguous,
+     * so it asks instead of picking the one it saw last.
+     */
+    private fun promo(text: String, ts: Long, today: LocalDate, said: MutableList<String>, asked: MutableList<String>) {
+        when (val intent = PromoCapture.parse(text, ts, today)) {
+            is PromoCapture.Intent.New -> {
+                val key = PromoCapture.keyFor(intent.platform, intent.target, intent.valueNum)
+                val bonus =
+                    Bonus(
+                        key = key,
+                        platform = intent.platform,
+                        title = if (intent.platform.isEmpty()) "عرض" else "عرض ${intent.platform}",
+                        targetCount = intent.target,
+                        unitLabel = intent.unitLabel,
+                        valueNum = intent.valueNum,
+                        valueMin = intent.valueMin,
+                        valueMax = intent.valueMax,
+                        valueText = intent.valueNum?.toString() ?: "",
+                        expiresOn = intent.expiresOn,
+                        expiresAt = intent.expiresAt,
+                        updatedAt = ts,
+                    )
+                store.insertBonus(bonus)
+                said.add("سجلت العرض: ${Promos.line(bonus, today, ts)}")
+            }
+            is PromoCapture.Intent.Progress -> {
+                val open = store.bonuses().filter { Promos.standing(it, today, ts).status == Bonus.STATUS_IN_PROGRESS }
+                val pool = if (intent.platform.isNotEmpty()) open.filter { it.platform.equals(intent.platform, ignoreCase = true) } else open
+                when {
+                    pool.isEmpty() -> asked.add("مفيش عرض مفتوح أزود عليه. قولي العرض الأول.")
+                    pool.size == 1 -> {
+                        val updated = pool[0].copy(progressCount = pool[0].progressCount + intent.count, updatedAt = ts)
+                        store.updateBonus(updated)
+                        said.add(Promos.line(updated, today, ts))
+                    }
+                    else -> asked.add(
+                        "عندك أكتر من عرض مفتوح (" + pool.joinToString("، ") { it.platform.ifEmpty { "عرض" } } +
+                            ") — أنهي واحد خلصت فيه؟",
+                    )
+                }
+            }
+            null -> Unit
+        }
     }
 
     /** New value, or a contradiction. There is no third path. */

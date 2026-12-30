@@ -193,14 +193,19 @@ data class Bonus(
     val key: String = "",
     val platform: String = "",
     val title: String = "",
+    /** Any target he states. Nothing in the model assumes 10, or 100, or trips. */
     val targetCount: Int = 0,
     val progressCount: Int = 0,
+    /** What the target counts, in his word: «رحلة», «مشوار», «ساعة». Empty when he did not say. */
+    val unitLabel: String = "",
     val valueText: String = "",
     val valueNum: Double? = null,
     val valueMin: Double? = null,
     val valueMax: Double? = null,
     val unit: String = "EGP",
+    /** A date he gave, or a time he gave («لحد ٦ المغرب»), whichever he said. */
     val expiresOn: String = "",
+    val expiresAt: Long = 0,
     val status: String = STATUS_IN_PROGRESS,
     val sourceSegmentId: Long = 0,
     val updatedAt: Long = 0,

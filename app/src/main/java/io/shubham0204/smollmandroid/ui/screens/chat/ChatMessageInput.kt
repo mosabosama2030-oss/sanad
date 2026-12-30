@@ -48,9 +48,10 @@ fun MessageInput(
     audioTranscriptionUIState: AudioTranscriptionUIState,
     isGeneratingResponse: Boolean,
     onEvent: (ChatScreenUIEvent) -> Unit,
+    engineMode: Boolean = true,
     defaultQuestion: String? = null,
 ) {
-    if (currChat.llmModelId == -1L) {
+    if (currChat.llmModelId == -1L && !engineMode) {
         Text(modifier = Modifier.padding(8.dp), text = stringResource(R.string.chat_select_model))
     } else {
         var questionText by rememberSaveable { mutableStateOf(defaultQuestion ?: "") }
@@ -72,7 +73,7 @@ fun MessageInput(
                     text = stringResource(R.string.chat_model_cannot_be_loaded),
                 )
             }
-            AnimatedVisibility(modelLoadingState == ModelLoadingState.SUCCESS) {
+            AnimatedVisibility(engineMode || modelLoadingState == ModelLoadingState.SUCCESS) {
                 val textFieldBorderColor by
                     animateColorAsState(
                         targetValue =

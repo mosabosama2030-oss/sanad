@@ -343,7 +343,27 @@ class SanadEngine(private val domains: List<Domain>, private val source: CorpusS
         state.lastRender.clear()
         state.lastRender.putAll(vals)
         val template = pickVariant(intent.def.replies, norm + intent.id)
-        val reply = Reply(render(template, vals), intent.id, ReplyKind.ANSWER, m.score, m.stage, intent.def.followups)
+        val rendered = render(template, vals)
+        // A template that still carries a placeholder is a reply the engine cannot fill yet: the
+        // compute kind behind it is missing, or the retrieval hook is not wired. Showing «{hit_text}»
+        // to him is worse than asking him to rephrase, so an unfilled template never becomes an
+        // answer — it degrades to a clarification and leaves a trace naming the gap.
+        val gap = PLACEHOLDER.find(rendered)
+        if (gap != null) {
+            trace.add(TraceStep("compose", "unfilled placeholder ${gap.value} in ${intent.id}"))
+            return Pair(
+                Reply(
+                    "محتاج أفهم السؤال ده أكتر قبل ما أرد. تقدر تقوله بطريقة تانية؟",
+                    intent.id,
+                    ReplyKind.CLARIFY,
+                    m.score,
+                    m.stage,
+                    intent.def.followups,
+                ),
+                state,
+            )
+        }
+        val reply = Reply(rendered, intent.id, ReplyKind.ANSWER, m.score, m.stage, intent.def.followups)
         state.lastReplyText = reply.text
         trace.add(TraceStep("compose", "template=${template.take(40)}"))
         return Pair(reply, state)

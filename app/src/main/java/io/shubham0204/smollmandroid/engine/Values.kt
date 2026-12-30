@@ -12,7 +12,7 @@ import kotlin.math.roundToLong
  */
 object Values {
 
-    private val WORD_NUM: Map<String, Double> =
+    private val WORD_NUM: Map<String, Number> =
         mapOf(
             "صفر" to 0, "واحد" to 1, "واحده" to 1, "اتنين" to 2, "اثنين" to 2,
             "تلاته" to 3, "ثلاثه" to 3, "اربعه" to 4, "خمسه" to 5, "سته" to 6,
@@ -30,7 +30,7 @@ object Values {
     fun parseNumber(text: String): Double? {
         val norm = ArabicText.normalise(text)
         NUM_RE.find(norm)?.let { return it.value.replace(",", ".").toDoubleOrNull() }
-        for (t in ArabicText.tokens(norm)) WORD_NUM[t]?.let { return it }
+        for (t in ArabicText.tokens(norm)) WORD_NUM[t]?.let { return it.toDouble() }
         return null
     }
 
@@ -53,8 +53,9 @@ object Values {
                 }
             }
             WORD_NUM[t]?.let {
-                if (it >= 0.0 && it <= 24.0) {
-                    hour = it.toInt()
+                val asInt = it.toInt()
+                if (asInt >= 0 && asInt <= 24) {
+                    hour = asInt
                     return@let
                 }
             }

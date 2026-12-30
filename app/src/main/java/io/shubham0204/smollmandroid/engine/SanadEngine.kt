@@ -566,9 +566,21 @@ class SanadEngine(
         val hasDuration = toks.any { it in DURATION_WORDS } && toks.none { it in CLOCK_WORDS } && !namesStart
         for (slot in intent.def.slots) {
             if (slot.type == "time" && !out.containsKey(slot.name) && !hasDuration) {
-                (Values.parseTime(norm) ?: clockInSentence(toks))?.let { t ->
-                    out[slot.name] = t
-                    numbers.firstOrNull { it.first !in used }?.let { used.add(it.first) }
+                // The clock word wins over the sentence parser. «لو الشيفت 24 ساعة وبدأت 2 العصر»
+                // read the 24 as an hour, produced midnight, handed the 2 to the hours slot, and
+                // answered «من 12 بالليل لـ 2 بالليل» — a confident answer to a shift that is
+                // twenty-four hours long. The number next to الصبح/العصر/بالليل is the time; the
+                // other number is the length, whichever order he says them in.
+                val clock = clockInSentence(toks)
+                val minutes = clock?.first ?: Values.parseTime(norm)
+                if (minutes != null) {
+                    out[slot.name] = minutes
+                    // Mark the number the clock actually used, not simply the first one: in
+                    // «الشيفت 24 ساعة وبدأت 2 العصر» the time is the 2, so the 24 stays available
+                    // for the length. Marking the 24 instead left the hours slot reading 2 and the
+                    // answer claiming a twenty-four hour shift ends after two hours.
+                    val idx = clock?.second ?: numbers.firstOrNull { it.first !in used }?.first
+                    if (idx != null) used.add(idx)
                 }
             }
         }
@@ -603,7 +615,7 @@ class SanadEngine(
      * The full-sentence parser reads a bare time on its own but not «لو بدأت 2 العصر وشيفت 8 ساعات»,
      * which is how he actually says it.
      */
-    private fun clockInSentence(toks: List<String>): Int? {
+    private fun clockInSentence(toks: List<String>): Pair<Int, Int>? {
         for ((i, t) in toks.withIndex()) {
             if (!ArabicText.isNumberToken(t)) continue
             val hour = t.replace(",", ".").toDoubleOrNull()?.toInt() ?: continue
@@ -614,14 +626,14 @@ class SanadEngine(
                 // «بدأت 3 وشيفت 8 ساعات» names the start with no clock word at all. The verb is the
                 // marker; the hour is read as afternoon later, and the answer says which reading it took.
                 val before = toks.getOrNull(i - 1)
-                if (before != null && before in START_VERBS) return hour * 60
+                if (before != null && before in START_VERBS) return hour * 60 to i
                 continue
             }
             val h = when (word) {
                 "الصبح", "الصباح", "الفجر" -> if (hour == 12) 0 else hour
                 else -> if (hour < 12) hour + 12 else hour
             }
-            return h * 60
+            return h * 60 to i
         }
         return null
     }

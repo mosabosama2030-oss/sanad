@@ -86,7 +86,12 @@ def parse_entities(path, text):
         # indices = [...], with no leading @, so the @ must be optional or no index is ever seen.
         indexes = [tuple(re.findall(r'"([^"]+)"', g)) for g in re.findall(r"@?\bIndex\s*\((.*?)\)", ann, re.S)]
         uniques = [tuple(re.findall(r'"([^"]+)"', g)) for g in re.findall(r"@?\bIndex\s*\([^)]*unique\s*=\s*true[^)]*\)", ann, re.S)]
-        cols, pk, auto = [], None, False
+        # A composite key is written the same way the indexes are: primaryKeys = ["a", "b"] inside
+        # @Entity, with no @PrimaryKey annotation anywhere. Read it, or a table keyed that way
+        # reads as having no key at all.
+        comp = re.search(r"primaryKeys\s*=\s*\[(.*?)\]", ann, re.S)
+        pk_cols = re.findall(r'"([^"]+)"', comp.group(1)) if comp else []
+        cols, auto = [], False
         for p in split_top(body):
             p = p.strip()
             if not p or p.startswith("//"):
@@ -100,11 +105,16 @@ def parse_entities(path, text):
             col = cm.group(1) if cm else nm.group(1)
             cols.append(col)
             if "@PrimaryKey" in p:
-                pk = col
+                pk_cols = [col]
                 auto = "autoGenerate = true" in p
-        out.append(dict(table=table, cls=name, pk=pk, auto=auto, cols=cols,
+        # A table whose size is bounded by construction can say so, and then its unbounded reads
+        # are allowed. The declaration is printed with every run so it stays visible: a silence
+        # nobody can see is how a check stops guarding anything.
+        bounded = re.search(r"//\s*lint:\s*bounded\b[^\n]*", text[max(0, m.start() - 400):m.start()])
+        out.append(dict(table=table, cls=name, pk=pk_cols, auto=auto, cols=cols,
                         indexes=indexes, uniques=uniques, path=path,
-                        line=line_of(text, m.start())))
+                        line=line_of(text, m.start()),
+                        bounded=bounded.group(0).strip() if bounded else None))
     return out
 
 
@@ -113,7 +123,7 @@ def parse_queries(path, text):
     for m in re.finditer(r'@Query\s*\(\s*("""(?:.|\n)*?"""|"(?:[^"\\]|\\.)*")\s*\)\s*(?:@\w+(?:\([^)]*\))?\s*)*(?:suspend\s+)?fun\s+(\w+)', text, re.S):
         sql = m.group(1).strip('"').strip()
         sql = re.sub(r"\s+", " ", sql)
-        out.append(dict(name=m.group(2), sql=sql, path=path, line=line_of(text, m.start())))
+        out.append(dict(name=m.group(2), sql=sql, path=path, line=line_of(text, m.start()), at=m.start()))
     return out
 
 
@@ -137,29 +147,63 @@ def check_file(path, text, entities, queries, classes):
     by_table = {e["table"]: e for e in entities}
     for q in queries:
         tables, wcols, ocols, has_limit, has_where = sql_parts(q["sql"])
+
+        # L7: `DELETE FROM t` with no WHERE is a wipe. It reads no rows, so it is not L2's
+        # business — but a missing WHERE is also how a mistake becomes data loss rather than a
+        # slow query, so it gets its own rule. Declared (`// lint: wipe <what>`), it is deliberate
+        # and printed; undeclared, it warns.
+        if re.match(r"\s*DELETE\s+FROM\b", q["sql"], re.I) and not has_where:
+            at = q.get("at")
+            declared = re.search(r"//\s*lint:\s*wipe\b[^\n]*",
+                                 text[max(0, at - 300):at]) if at is not None else None
+            if declared:
+                add("INFO", "L7", q["path"], q["line"],
+                    f"{q['name']} deletes every row of {tables[0] if tables else '?'},"
+                    f" declared: {declared.group(0).strip()}")
+            else:
+                add("WARN", "L7", q["path"], q["line"],
+                    f"{q['name']} deletes every row of {tables[0] if tables else '?'} with no WHERE —"
+                    f" if that is the wipe, declare it with // lint: wipe <what it wipes>;"
+                    f" if it is not, it is data loss")
+
         for t in tables:
             e = by_table.get(t)
             if not e:
                 continue
-            indexed = {i[0] for i in e["indexes"] if i}
+            # A composite PRIMARY KEY is a real SQLite index, and it serves a query that constrains
+            # a prefix of its columns (k1, or k1+k2, ...), which is what EXPLAIN QUERY PLAN shows:
+            # `level=? AND period=?` uses the autoindex, `period=?` alone scans. So the key covers
+            # its leading run of constrained columns and nothing beyond it.
+            pk = e["pk"]
+            key_covered = set()
+            for i in range(1, len(pk) + 1):
+                if all(pk[j] in wcols for j in range(i)):
+                    key_covered |= set(pk[:i])
+                else:
+                    break
+            by_index = {i[0] for i in e["indexes"] if i}
+            indexed = by_index | key_covered                 # filters: a constrained key prefix
+            ordered = by_index | set(pk[:1])                 # sorting: the leading key column
             for c in wcols:
                 if c not in e["cols"]:
                     continue          # belongs to another table in the same statement (a subquery)
-                if c == e["pk"] or c in indexed:
+                if c in indexed:
                     continue
                 add("FAIL", "L1", q["path"], q["line"],
                     f"{q['name']} filters {t}.{c} and no index starts with {c} — full table scan")
             for c in ocols:
                 if c not in e["cols"]:
                     continue
-                if c == e["pk"] or c in indexed:
+                if c in ordered:
                     continue
                 add("WARN", "L1", q["path"], q["line"],
                     f"{q['name']} sorts by {t}.{c} with no index — TEMP B-TREE sort")
             # COUNT/SUM/MAX return one row; nothing is pulled into memory.
             aggregate_only = bool(re.match(r"\s*SELECT\s+(?:DISTINCT\s+)?(?:COUNT|SUM|AVG|MIN|MAX)\s*\(",
                                            q["sql"], re.I))
-            if t in GROWING and not has_where and not has_limit and not aggregate_only:
+            reads_rows = bool(re.match(r"\s*(?:SELECT|WITH)\b", q["sql"], re.I))
+            if reads_rows and t in GROWING and not has_where and not has_limit \
+                    and not aggregate_only and not e.get("bounded"):
                 add("FAIL", "L2", q["path"], q["line"],
                     f"{q['name']} reads all of {t} with no WHERE and no LIMIT — whole table into memory")
 
@@ -278,7 +322,12 @@ def main():
     if baseline_path and os.path.exists(baseline_path):
         known = {l.strip() for l in open(baseline_path, encoding="utf-8") if l.strip()}
 
-    order = {"FAIL": 0, "WARN": 1}
+    for e in entities:
+        if e.get("bounded"):
+            print(f"[INFO] L2 {os.path.relpath(e['path'], root)}:{e['line']}"
+                  f"\n        {e['cls']} is declared bounded, so its unbounded reads are allowed:"
+                  f" {e['bounded']}")
+    order = {"FAIL": 0, "WARN": 1, "INFO": 2}
     new_fails = 0
     seen = set()
     for level, code, path, line, msg in sorted(FINDINGS, key=lambda x: (order[x[0]], x[1], x[2], x[3])):
@@ -292,8 +341,9 @@ def main():
     for k in stale:
         print(f"[STALE] {k}\n        in the baseline, no longer found — delete the line so the check guards it again")
     fails = sum(1 for f in FINDINGS if f[0] == "FAIL")
-    warns = len(FINDINGS) - fails
-    print(f"\n{fails} failures ({new_fails} new), {warns} warnings, {len(files)} kotlin files,"
+    warns = sum(1 for f in FINDINGS if f[0] == "WARN")
+    infos = sum(1 for f in FINDINGS if f[0] == "INFO")
+    print(f"\n{fails} failures ({new_fails} new), {warns} warnings, {infos} declarations, {len(files)} kotlin files,"
           f" {len(entities)} entities, {len(queries)} queries")
     if baseline_path:
         print("gate: " + ("FAILED on new findings" if new_fails else "passing, no new findings")

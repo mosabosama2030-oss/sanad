@@ -56,6 +56,47 @@ class MemoryCoreTest {
 
     // ---- notes and facts ------------------------------------------------------------------
     @Test
+    fun `a note with a future date is found by asking when it happens`() {
+        val f = fixture()
+        f.mem.onUserMessage(1, 1, "w1", "أنا مسافر يوم ٥ يناير", ts(day, 10))
+        val a = f.mem.handle(1, "امتى هسافر؟")
+        assertNotNull(a)
+        assertEquals("longcontext", a!!.pack)
+        assertTrue(a.text.contains("يناير"))
+    }
+
+    @Test
+    fun `the same note is found in the recall form`() {
+        val f = fixture()
+        f.mem.onUserMessage(1, 1, "w1", "أنا مسافر يوم ٥ يناير", ts(day, 10))
+        val a = f.mem.handle(1, "فاكرة إيه عن السفر؟")
+        assertNotNull(a)
+        assertTrue(a!!.text.contains("يناير"))
+    }
+
+    @Test
+    fun `a note that contains a question word does not answer another topic`() {
+        val f = fixture()
+        f.mem.onUserMessage(1, 1, "w1", "مش فاكر امتى سافرت", ts(day, 9))
+        f.mem.onUserMessage(1, 2, "w2", "الشغل النهاردة خلص الساعة ٦", ts(day, 10))
+        val work = f.mem.handle(1, "امتى الشغل؟")
+        assertNotNull(work)
+        assertTrue(work!!.text.contains("الشغل"))
+        assertFalse(work.text.contains("سافرت"))
+        val sameTopic = f.mem.handle(1, "امتى سافرت؟")
+        assertNotNull(sameTopic)
+        assertTrue(sameTopic!!.text.contains("سافرت"))
+    }
+
+    @Test
+    fun `the loose key meets two forms of one word and keeps unrelated words apart`() {
+        val forms = listOf("هسافر", "مسافر", "السفر", "سفر", "مسافرة").map { Text.loose(it) }.toSet()
+        assertEquals(1, forms.size)
+        assertEquals(Text.loose("البنزين"), Text.loose("بنزين"))
+        assertFalse(Text.loose("البنزين") == Text.loose("الشغل"))
+    }
+
+    @Test
     fun `the screen gets the id of the note it shows and can delete it`() {
         val f = fixture()
         f.mem.onUserMessage(1, 1, "n1", "الغسيل بقى ٥٠ جنيه", ts(day, 10))

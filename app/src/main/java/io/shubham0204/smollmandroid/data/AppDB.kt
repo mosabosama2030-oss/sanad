@@ -39,12 +39,17 @@ import java.io.File
 import java.util.Date
 
 @Database(
-    entities = [Chat::class, ChatMessage::class, LLMModel::class, Task::class, Folder::class]
-        + [SegmentRow::class, SegmentTagRow::class, FactRow::class, FactVersionRow::class,
-           EntityRow::class, MentionRow::class, RelationRow::class, SummaryRow::class,
-           ChunkRow::class, ChunkSummaryRow::class, ContradictionRow::class, QualityRow::class,
-           PackStateRow::class, TombstoneRow::class, BonusRow::class, PromoTripRow::class,
-           IncomeRow::class],
+    // One flat list. Written as [a, b] + [c, d] the annotation stops being a constant KSP can
+    // read, and the build fails with "this entity is not in the database" while the list looks
+    // complete.
+    entities = [
+        Chat::class, ChatMessage::class, LLMModel::class, Task::class, Folder::class,
+        SegmentRow::class, SegmentTagRow::class, FactRow::class, FactVersionRow::class,
+        EntityRow::class, MentionRow::class, RelationRow::class, SummaryRow::class,
+        ChunkRow::class, ChunkSummaryRow::class, ContradictionRow::class, QualityRow::class,
+        PackStateRow::class, TombstoneRow::class, BonusRow::class, PromoTripRow::class,
+        IncomeRow::class,
+    ],
     version = 5,
 )
 @TypeConverters(Converters::class)

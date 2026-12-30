@@ -560,7 +560,10 @@ class SanadEngine(
         // it had just been told. A message that names a duration never fills a time slot.
         // A clock word anywhere means the message does name a time, even when it also names a length
         // («بدأت 2 العصر وشيفت 8 ساعات»); only a message with a length and no clock word is all length.
-        val hasDuration = toks.any { it in DURATION_WORDS } && toks.none { it in CLOCK_WORDS }
+        val namesStart = toks.indices.any { i ->
+            ArabicText.isNumberToken(toks[i]) && toks.getOrNull(i - 1) in START_VERBS
+        }
+        val hasDuration = toks.any { it in DURATION_WORDS } && toks.none { it in CLOCK_WORDS } && !namesStart
         for (slot in intent.def.slots) {
             if (slot.type == "time" && !out.containsKey(slot.name) && !hasDuration) {
                 (Values.parseTime(norm) ?: clockInSentence(toks))?.let { t ->
@@ -589,6 +592,8 @@ class SanadEngine(
 
     private val BURST_WINDOW_MS = 90_000L
 
+    private val START_VERBS = setOf("بدات", "بدأت", "بدأ", "ابتديت", "ابتدت", "started")
+
     private val CLOCK_WORDS = setOf("الصبح", "العصر", "الظهر", "بالليل", "المغرب", "الفجر", "الصباح", "بليل", "الليل")
 
     private val DURATION_WORDS = setOf("ساعة", "ساعات", "ساعتين", "يوم", "أيام", "ايام", "اسبوع", "أسبوع", "شهر")
@@ -604,7 +609,14 @@ class SanadEngine(
             val hour = t.replace(",", ".").toDoubleOrNull()?.toInt() ?: continue
             if (hour > 24) continue
             val near = toks.subList(maxOf(0, i - 2), minOf(toks.size, i + 3))
-            val word = near.firstOrNull { it in CLOCK_WORDS } ?: continue
+            val word = near.firstOrNull { it in CLOCK_WORDS }
+            if (word == null) {
+                // «بدأت 3 وشيفت 8 ساعات» names the start with no clock word at all. The verb is the
+                // marker; the hour is read as afternoon later, and the answer says which reading it took.
+                val before = toks.getOrNull(i - 1)
+                if (before != null && before in START_VERBS) return hour * 60
+                continue
+            }
             val h = when (word) {
                 "الصبح", "الصباح", "الفجر" -> if (hour == 12) 0 else hour
                 else -> if (hour < 12) hour + 12 else hour

@@ -32,6 +32,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.withCharset
 import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.install
 import io.ktor.server.cio.CIO
 import io.ktor.server.cio.CIOApplicationEngine
@@ -75,9 +76,21 @@ import java.util.UUID
 
 private const val LOGTAG = "[OpenAIServerManager]"
 
+/** The only host that needs no token: the phone itself. */
+const val LOOPBACK = "127.0.0.1"
+
 data class ServerConfig(
     val port: Int = 8080,
-    val host: String = "0.0.0.0",
+    /**
+     * Loopback by default.
+     *
+     * It used to be 0.0.0.0, which meant that while the server was switched on, every device on his
+     * Wi-Fi could drive his phone's model. Reaching it from the network is now a switch he has to
+     * turn on, and turning it on requires a token.
+     */
+    val host: String = LOOPBACK,
+    /** Required for anything that is not loopback. Generated when a LAN start has none. */
+    val token: String = "",
     val modelId: Long = -1L,
     val contextSize: Long = 2048L,
     val numThreads: Int = 4,
@@ -110,6 +123,9 @@ class OpenAIServerManager(private val context: Context, private val appDB: AppDB
     private val smolLM = SmolLM()
     private var loadedModel: LLMModel? = null
     private var loadedConfig: ServerConfig? = null
+
+    /** The config the running server was actually started with, token included. */
+    @Volatile private var runningConfig: ServerConfig? = null
     private var ktorServer:
             EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? =
         null
@@ -161,9 +177,16 @@ class OpenAIServerManager(private val context: Context, private val appDB: AppDB
         return inferenceMutex.withLock {
             try {
                 stopServerInternal()
+                // A server reachable from the network must have a token, whether or not he set one.
+                val runConfig =
+                    if (config.host != LOOPBACK && config.token.isBlank()) {
+                        config.copy(token = newToken())
+                    } else {
+                        config
+                    }
                 _state.update {
                     it.copy(
-                        config = config,
+                        config = runConfig,
                         isLoadingModel = true,
                         errorMessage = null,
                         localIpAddress = detectLocalIpAddress(),
@@ -173,17 +196,24 @@ class OpenAIServerManager(private val context: Context, private val appDB: AppDB
                 val models = appDB.getModelsList()
                 val targetModel = models.find { it.id == config.modelId } ?: models.firstOrNull()
                 if (targetModel != null) {
-                    loadModelInternal(targetModel, config)
+                    loadModelInternal(targetModel, runConfig)
                 }
+                runningConfig = runConfig
 
                 val server =
                     embeddedServer(
                         factory = CIO,
-                        port = config.port,
-                        host = config.host,
+                        port = runConfig.port,
+                        host = runConfig.host,
                     ) {
                         install(CORS) {
-                            anyHost()
+                            // Not anyHost(): with it, any website he visits could call this server
+                            // from his own browser, on his own phone, while it is switched on.
+                            allowHost("$LOOPBACK:${runConfig.port}")
+                            allowHost("localhost:${runConfig.port}")
+                            if (runConfig.host != LOOPBACK) {
+                                allowHost("${detectLocalIpAddress()}:${runConfig.port}")
+                            }
                             allowHeader(HttpHeaders.ContentType)
                             allowHeader(HttpHeaders.Authorization)
                             allowMethod(HttpMethod.Get)
@@ -214,7 +244,8 @@ class OpenAIServerManager(private val context: Context, private val appDB: AppDB
                 }
                 appendLog(
                     "SERVER",
-                    "Started on ${config.host}:${config.port}",
+                    "Started on ${runConfig.host}:${runConfig.port}" +
+                        if (runConfig.host != LOOPBACK) " (network, token required)" else "",
                     200,
                     "Model: ${loadedModel?.name ?: "None"}",
                 )
@@ -233,6 +264,28 @@ class OpenAIServerManager(private val context: Context, private val appDB: AppDB
             }
         }
     }
+
+    /**
+     * True when the request must be refused.
+     *
+     * Loopback is his own phone, so it needs nothing. Anything reachable from the network needs the
+     * bearer token, and a server on the network with no token refuses everything rather than
+     * silently serving his model to the whole Wi-Fi.
+     */
+    private suspend fun ApplicationCall.rejectIfUnauthorised(): Boolean {
+        val config = runningConfig ?: return false
+        if (config.host == LOOPBACK) return false
+        val supplied = request.headers[HttpHeaders.Authorization]?.removePrefix("Bearer ")?.trim()
+        if (config.token.isNotBlank() && supplied == config.token) return false
+        appendLog(request.httpMethod.value, request.local.uri, 401, "missing or wrong token")
+        respond(
+            HttpStatusCode.Unauthorized,
+            OpenAIErrorResponse(OpenAIErrorDetail(message = "Missing or wrong token.")),
+        )
+        return true
+    }
+
+    private fun newToken(): String = UUID.randomUUID().toString().replace("-", "").take(20)
 
     private fun Routing.webChatRoute() {
         val serveWebChat: suspend io.ktor.server.routing.RoutingContext.() -> Unit = {
@@ -333,6 +386,7 @@ class OpenAIServerManager(private val context: Context, private val appDB: AppDB
 
     private fun Routing.getOpenAPISpec() {
         get("/openapi.json") {
+            if (call.rejectIfUnauthorised()) return@get
             appendLog("GET", "/openapi.json", 200, "OpenAPI 3.1.0 spec")
             call.respondText(
                 text = OPENAPI_SPEC_JSON,
@@ -344,6 +398,7 @@ class OpenAIServerManager(private val context: Context, private val appDB: AppDB
 
     private fun Routing.listModels() {
         get("/v1/models") {
+            if (call.rejectIfUnauthorised()) return@get
             val availableModels =
                 appDB.getModelsList().map { model ->
                     ModelObject(
@@ -361,6 +416,7 @@ class OpenAIServerManager(private val context: Context, private val appDB: AppDB
 
     private fun Routing.completionsEndpoints() {
         post("/v1/chat/completions") {
+            if (call.rejectIfUnauthorised()) return@post
             val request =
                 try {
                     call.receive<ChatCompletionRequest>()
@@ -627,6 +683,7 @@ class OpenAIServerManager(private val context: Context, private val appDB: AppDB
     }
 
     private fun stopServerInternal() {
+        runningConfig = null
         try {
             ktorServer?.stop(gracePeriodMillis = 500, timeoutMillis = 1000)
         } catch (e: Exception) {

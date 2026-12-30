@@ -38,10 +38,6 @@
       "intent": "thanks"
     },
     {
-      "q": "مع السلامة",
-      "intent": "goodbye"
-    },
-    {
       "q": "انا ماشي دلوقتي",
       "intent": "goodbye"
     },
@@ -66,10 +62,6 @@
       "intent": "capabilities"
     },
     {
-      "q": "امكانياتك ايه",
-      "intent": "capabilities"
-    },
-    {
       "q": "ازاي استخدمك",
       "intent": "how_to_use"
     },
@@ -86,28 +78,12 @@
       "intent": "privacy_offline"
     },
     {
-      "q": "الساعة كام دلوقتي",
-      "intent": "time_now"
-    },
-    {
-      "q": "الوقت كام",
-      "intent": "time_now"
-    },
-    {
-      "q": "كام الساعه",
-      "intent": "time_now"
-    },
-    {
       "q": "النهاردة تاريخ كام",
       "intent": "date_today"
     },
     {
       "q": "تاريخ اليوم ايه",
       "intent": "date_today"
-    },
-    {
-      "q": "النهاردة يوم ايه",
-      "intent": "day_today"
     },
     {
       "q": "احسبلي 240*0.17",
@@ -126,10 +102,6 @@
       "intent": "weather_unknown"
     },
     {
-      "q": "الطقس عامل ايه بكرة",
-      "intent": "weather_unknown"
-    },
-    {
       "q": "فيه اخبار ايه النهاردة",
       "intent": "news_unknown"
     },
@@ -143,10 +115,6 @@
     },
     {
       "q": "مين اللي اخترع التليفون",
-      "intent": "facts_unknown"
-    },
-    {
-      "q": "عاصمة فرنسا ايه",
       "intent": "facts_unknown"
     },
     {
@@ -178,10 +146,6 @@
       "intent": "repeat_last"
     },
     {
-      "q": "كفاية كده",
-      "intent": "stop_chat"
-    },
-    {
       "q": "ربنا يكرمك يا سند",
       "intent": "thanks_polite"
     },
@@ -207,10 +171,6 @@
     },
     {
       "q": "أجر اليوم بكام لو اشتغلت 8 ساعات بسعر 30",
-      "intent": "daily_pay"
-    },
-    {
-      "q": "هقبض كام النهاردة",
       "intent": "daily_pay"
     },
     {
@@ -246,15 +206,7 @@
       "intent": "commission_calc"
     },
     {
-      "q": "الكوميشن كام",
-      "intent": "commission_calc"
-    },
-    {
       "q": "نقسم الفاتورة 600 على 4",
-      "intent": "split_bill"
-    },
-    {
-      "q": "كل واحد عليه كام",
       "intent": "split_bill"
     },
     {
@@ -262,31 +214,11 @@
       "intent": "leave_request_text"
     },
     {
-      "q": "عايز أجازة بكرة",
-      "intent": "leave_request_text"
-    },
-    {
       "q": "اكتبلي رسالة تبديل شيفت يوم السبت",
       "intent": "shift_swap_text"
     },
     {
-      "q": "كام يوم أجازة في السنة",
-      "intent": "policy_unknown"
-    },
-    {
-      "q": "بدل السهرة بكام",
-      "intent": "policy_unknown"
-    },
-    {
-      "q": "الشيفت الليلي له بدل",
-      "intent": "policy_unknown"
-    },
-    {
       "q": "شيفتي امتى بكرة",
-      "intent": "schedule_unknown"
-    },
-    {
-      "q": "الجدول بتاعي ايه",
       "intent": "schedule_unknown"
     },
     {

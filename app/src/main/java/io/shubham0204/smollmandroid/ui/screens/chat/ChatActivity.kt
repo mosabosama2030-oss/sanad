@@ -558,6 +558,7 @@ private fun ColumnScope.ScreenUI(uiState: ChatScreenUIState, onEvent: (ChatScree
         uiState.audioTranscriptionUIState,
         uiState.isGeneratingResponse,
         onEvent,
+        engineMode = uiState.engineMode,
     )
 }
 

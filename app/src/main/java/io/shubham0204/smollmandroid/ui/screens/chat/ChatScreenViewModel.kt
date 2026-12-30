@@ -47,6 +47,7 @@ import io.shubham0204.smollmandroid.llm.SmolLMManager
 import io.shubham0204.smollmandroid.data.DEFAULT_ENGINE_MODE
 import io.shubham0204.smollmandroid.data.KEY_ENGINE_MODE
 import io.shubham0204.smollmandroid.engine.DialogueState
+import io.shubham0204.smollmandroid.engine.ReplyKind
 import io.shubham0204.smollmandroid.engine.SanadEngine
 import io.shubham0204.smollmandroid.llm.speech2text.AudioTranscriptionService
 import io.shubham0204.smollmandroid.services.ImportExportChatService
@@ -849,14 +850,29 @@ class ChatScreenViewModel(
     /** The corpus engine answers here: deterministic, offline, no model file involved. */
     private fun answerWithCorpusEngine(chat: Chat, query: String) {
         viewModelScope.launch {
-            // Memory first: it answers when it is holding a contradiction or when this message is
-            // the answer to a question it asked. null means it has nothing, and the engine answers
-            // as usual. Nothing on this path touches the network.
+            // Memory answers when it is holding a contradiction or when this message is the answer
+            // to a question it asked. It used to answer before the engine had even looked at the
+            // message, and that order swallowed questions the engine can compute: a chat holding
+            // two ordinary notes about his shift made «الشيفت بتاعي هيخلص امتى؟» come back as a dump
+            // of those notes, and the engine never saw the turn, so its slots never filled. Both
+            // are asked now. A reply the engine recognises (ANSWER or ASK_SLOT) is the one shown,
+            // unless memory is waiting on an answer of its own; memory answers everything the
+            // engine cannot place. Nothing on this path touches the network.
+            val pendingBefore = withContext(Dispatchers.IO) { MemoryBridge.pendingQuestion(chat.id) }
             val remembered = withContext(Dispatchers.IO) { MemoryBridge.handle(chat.id, query) }
-            val text =
-                remembered ?: run {
+            val engineReply =
+                withContext(Dispatchers.Default) {
                     val state = dialogueStates.getOrPut(chat.id) { DialogueState() }
-                    withContext(Dispatchers.Default) { sanadEngine.respond(query, state).reply.text }
+                    sanadEngine.respond(query, state).reply
+                }
+            val engineOwns =
+                pendingBefore == null &&
+                    (engineReply.kind == ReplyKind.ANSWER || engineReply.kind == ReplyKind.ASK_SLOT)
+            val text =
+                when {
+                    engineOwns -> engineReply.text
+                    remembered != null -> remembered
+                    else -> engineReply.text
                 }
             val reply = appDB.addAssistantMessage(chat.id, text)
             withContext(Dispatchers.IO) {

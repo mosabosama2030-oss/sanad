@@ -65,6 +65,17 @@ object MemoryBridge {
 
     fun inventory(limit: Int = 200): List<String> = m()?.store?.let { io.shubham0204.smollmandroid.memory.packs.Privacy.inventory(it, limit) } ?: emptyList()
 
+    /**
+     * The same inventory, with the segment id, because the screen has to be able to delete one note.
+     * It sits next to [inventory] so the two cannot drift into describing different things.
+     */
+    fun notes(limit: Int = 200): List<Pair<Long, String>> =
+        m()?.store?.recentSegments(limit)?.map { it.id to (it.day + " — " + it.text) } ?: emptyList()
+
+    /** The people something is stored about, for the «امسح كل حاجة عنه» list on the memory screen. */
+    fun peopleWithMemories(): List<String> =
+        m()?.store?.entities()?.map { it.key }?.filter { it.isNotBlank() }?.distinct()?.sorted() ?: emptyList()
+
     fun deleteNote(segmentId: Long): Boolean = m()?.store?.let { io.shubham0204.smollmandroid.memory.packs.Privacy.deleteNote(it, segmentId) } ?: false
 
     fun deleteEverythingAbout(entityKey: String): Int = m()?.store?.let { io.shubham0204.smollmandroid.memory.packs.Privacy.deleteEverythingAbout(it, entityKey) } ?: 0

@@ -277,7 +277,7 @@ class OpenAIServerManager(private val context: Context, private val appDB: AppDB
         if (config.host == LOOPBACK) return false
         val supplied = request.headers[HttpHeaders.Authorization]?.removePrefix("Bearer ")?.trim()
         if (config.token.isNotBlank() && supplied == config.token) return false
-        appendLog(request.httpMethod.value, request.local.uri, 401, "missing or wrong token")
+        appendLog(request.local.method.value, request.local.uri, 401, "missing or wrong token")
         respond(
             HttpStatusCode.Unauthorized,
             OpenAIErrorResponse(OpenAIErrorDetail(message = "Missing or wrong token.")),

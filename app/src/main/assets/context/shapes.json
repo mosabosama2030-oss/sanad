@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "kind": "dialogue-shapes",
+  "language": "ar-eg",
+  "note": "اتناشر شكل للمحادثة. كل شكل: بيتعرف إزاي، بيحل إزاي، ولو الحل مش مضمون بيسأل إيه. الأمثلة من كلام مصعب نفسه اللي اتسجل في الشات، ومن مصري شائع، ومعلّم عليها بـ source.",
+  "shapes": [
+    {
+      "id": "s01_followup_more",
+      "name": "متابعة زيادة",
+      "trigger": {"marker_class": "additive"},
+      "precondition": ["state.last_intent_id != null", "state.turn - state.last_intent_turn <= 2"],
+      "resolve": "same intent, same slots; reply the part not yet said or recompute with the same inputs",
+      "reply_effect": "same_intent_more",
+      "unresolved": {"action": "ASK", "ask": "أكمّل في إيه بالظبط؟"},
+      "example": {"turns": ["الشيفت بتاعي هيخلص امتى؟", "وكمان؟"], "expect": "same intent, fill missing slot or add the overtime part"},
+      "source": "eg-common"
+    },
+    {
+      "id": "s02_followup_time",
+      "name": "متابعة وقت",
+      "trigger": {"marker_class": "time"},
+      "precondition": ["state.last_intent_id != null", "last intent has a time or end slot"],
+      "resolve": "same intent, focus the time slot; if the last answer already had a time, restate it with its slot values",
+      "reply_effect": "same_intent_more",
+      "unresolved": {"action": "ASK", "ask": "امتى إيه؟ مفيش حاجة قبل كده أقول وقتها."},
+      "example": {"turns": ["الشيفت 8 ساعات وبدأت 2 العصر", "امتى؟"], "expect": "shift_end -> 10 بالليل"},
+      "source": "eg-common"
+    },
+    {
+      "id": "s03_followup_reason",
+      "name": "متابعة سبب",
+      "trigger": {"marker_class": "reason"},
+      "precondition": ["state.last_render has computed values"],
+      "resolve": "explain only from the recorded computation (the compute rule and the slot values); never invent a reason",
+      "reply_effect": "explain_from_compute",
+      "unresolved": {"action": "ASK", "ask": "مش عندي سبب متسجل. تحب أقولك الحساب اللي عملته؟"},
+      "example": {"turns": ["لو بدأت 2 العصر وشيفت 8 ساعات هخلص امتى؟", "ليه؟"], "expect": "2 + 8 = 10, said as the calculation"},
+      "source": "eg-common"
+    },
+    {
+      "id": "s04_slot_answer",
+      "name": "رد بقيمة على سؤال معلق",
+      "trigger": {"shape_in": ["bare_number", "bare_duration", "bare_time", "bare_money", "bare_date"]},
+      "precondition": ["state.pending_slot != null", "shape type == pending slot type"],
+      "resolve": "fill pending slot, keep the rest of the slots, finish the answer",
+      "reply_effect": "same_intent_more",
+      "unresolved": {"action": "ASK", "ask": "محتاج {slot_type}. قولي القيمة."},
+      "example": {"turns": ["الشيفت كام ساعة؟", "8"], "expect": "hours = 8 then answer"},
+      "source": "eg-common"
+    },
+    {
+      "id": "s05_bare_object",
+      "name": "كائن لوحده بـ«و»",
+      "trigger": {"shape_in": ["bare_object_with_waw"]},
+      "precondition": ["state.last_intent_id != null"],
+      "resolve": "the noun is a new object in the same frame: route it as a fresh query; never copy the last intent's slots into it",
+      "reply_effect": "clear_then_route",
+      "unresolved": {"action": "ASK", "ask": "عايز تعرف إيه عن {noun}؟"},
+      "example": {"turns": ["الردود بتتكتب إزاي؟", "والصيغ"], "expect": "new query on الصيغ, not the same intent"},
+      "source": "mosaab"
+    },
+    {
+      "id": "s06_pronoun",
+      "name": "ضمير",
+      "trigger": {"shape": "pronoun"},
+      "precondition": ["state.entities not empty"],
+      "resolve": "apply references.json: filter by gender/number, then subject vs object rule; one candidate resolves, two ask",
+      "reply_effect": "same_intent_more",
+      "unresolved": {"action": "ASK", "ask": "تقصد {a} ولا {b}؟"},
+      "example": {"turns": ["الشيفت 8 ساعات والأجرة 50", "هي كام؟"], "expect": "هي -> الأجرة"},
+      "source": "eg-common"
+    },
+    {
+      "id": "s07_demonstrative",
+      "name": "إشارة بـ«ده/دي»",
+      "trigger": {"marker_class": "demonstrative"},
+      "precondition": ["state.last_answer_subject != null"],
+      "resolve": "ده/دي points at the last answer's subject; if the message also carries a new value, treat it as the input for the same intent",
+      "reply_effect": "same_intent_more",
+      "unresolved": {"action": "ASK", "ask": "تقصد إيه بـ«ده»؟"},
+      "example": {"turns": ["الأوفر تايم بيتحسب 1.5", "ده كام لو اشتغلت ساعتين؟"], "expect": "same intent with multiplier 1.5 and hours 2"},
+      "source": "eg-common"
+    },
+    {
+      "id": "s08_answer_with_question",
+      "name": "سؤال جوابه سؤال",
+      "trigger": {"shape": "new question while a slot is pending"},
+      "precondition": ["state.pending_slot != null", "the message is not a value for that slot"],
+      "resolve": "answer the new question first, keep the pending slot and its intent on the stack, then close with the pending ask again",
+      "reply_effect": "answer_new_then_reask",
+      "unresolved": {"action": "ASK", "ask": "خلاص، نرجع لسؤالي: {pending_ask}"},
+      "example": {"turns": ["الشيفت بتاعي هيخلص امتى؟", "الوقت دلوقتي كام؟"], "expect": "answer time_now, then ask «بدأت الساعة كام؟» again"},
+      "source": "mosaab"
+    },
+    {
+      "id": "s09_correction",
+      "name": "تصحيح",
+      "trigger": {"marker_class": "correct"},
+      "precondition": ["state.last_intent_id != null"],
+      "resolve": "if the message carries a value, replace the slot it names and re-answer; if it names no value, ask what to fix",
+      "reply_effect": "repair_slot",
+      "unresolved": {"action": "ASK", "ask": "أصلّح إيه؟ قولي القيمة الصح."},
+      "example": {"turns": ["هتخلص 10 بالليل", "لأ، مش كده، أنا بدأت 3"], "expect": "start = 15:00, recompute"},
+      "source": "mosaab"
+    },
+    {
+      "id": "s10_clarification",
+      "name": "طلب توضيح",
+      "trigger": {"marker_class": "clarify"},
+      "precondition": ["state.last_reply_text != null"],
+      "resolve": "say the same answer in simpler words: same numbers, same source, nothing new",
+      "reply_effect": "simplify_last",
+      "unresolved": {"action": "ASK", "ask": "أوضّح إيه؟"},
+      "example": {"turns": ["الأوفر تايم 1.5", "يعني إيه؟"], "expect": "same content, simpler: كل ساعة أوفر بتتحسب ساعة ونص"},
+      "source": "mosaab"
+    },
+    {
+      "id": "s11_confirmation",
+      "name": "تأكيد",
+      "trigger": {"marker_class": "confirm"},
+      "precondition": ["state.last_question_kind in (yesno, slot)"],
+      "resolve": "yesno -> confirm and continue; slot ask -> the word carries no value, re-ask the same slot",
+      "reply_effect": "confirm_last",
+      "unresolved": {"action": "ASK", "ask": "أأكد إيه؟ مفيش سؤال قبل كده."},
+      "example": {"turns": ["قصدك الشيفت 8 ساعات؟", "أيوه"], "expect": "continue the same intent"},
+      "source": "eg-common"
+    },
+    {
+      "id": "s12_change_and_return",
+      "name": "تغيير موضوع ورجوع",
+      "trigger": {"marker_class": ["topic_change", "return"]},
+      "precondition": ["topic_change: always", "return: state.topic_stack not empty"],
+      "resolve": "change: push the current topic on the stack, clear pending slot and last intent, route the rest fresh. return: pop the stack and resolve against the popped topic",
+      "reply_effect": "clear_then_route / pop_topic",
+      "unresolved": {"action": "ASK", "ask": "أرجع لإيه؟ مفيش موضوع قديم محفوظ."},
+      "example": {"turns": ["الشيفت هيخلص امتى؟", "سيبك، الوقت كام؟", "نرجع للشيفت"], "expect": "topic stack pops back to shift_end with its slots intact"},
+      "source": "mosaab"
+    }
+  ]
+}

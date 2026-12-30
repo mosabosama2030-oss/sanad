@@ -121,6 +121,15 @@ class Corpus(val intents: List<Intent>) {
     }
 }
 
+/**
+ * Where a brain's data comes from. Two calls only, so a prebuilt index can be swapped in
+ * without touching the engine.
+ */
+interface CorpusSource {
+    fun domains(): List<Domain>
+    fun intentsFor(topic: String): List<Intent>
+}
+
 object CorpusLoader {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -166,9 +175,9 @@ object CorpusLoader {
 
     fun load(context: Context): List<Domain> {
         val domains = ArrayList<Domain>()
-        val domainNames = context.assets.list("corpus")?.sorted() ?: emptyArray<String>()
+        val domainNames: List<String> = context.assets.list("corpus")?.sorted() ?: emptyList()
         for (domainName in domainNames) {
-            val files = context.assets.list("corpus/$domainName")?.sorted() ?: continue
+            val files: List<String> = context.assets.list("corpus/$domainName")?.sorted() ?: continue
             val topics = ArrayList<TopicBrain>()
             for (file in files) {
                 if (!file.endsWith(".json")) continue

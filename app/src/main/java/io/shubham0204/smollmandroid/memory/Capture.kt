@@ -44,6 +44,18 @@ class Capture(
             capture(chatId, messageId, messageUid, text, ts, userMessage = true)
         }
 
+    /**
+     * A deleted chat takes every note that came from it: the segments, their tags, their mentions,
+     * the relations that used them as evidence, the chunks that grouped them and any summary that
+     * quoted them. Deleting the conversation and keeping the words would make the settings screen lie.
+     */
+    fun onChatDeleted(chatId: Long): Int = store.transaction {
+        val ids = store.segmentsOfChat(chatId).map { it.id }
+        if (ids.isEmpty()) return@transaction 0
+        Deletion.removeSegments(store, ids)
+        ids.size
+    }
+
     /** A deleted or emptied message takes its notes with it. */
     fun onMessageDeleted(messageUid: String): Int = store.transaction {
         val existing = store.segmentsOfMessage(messageUid)

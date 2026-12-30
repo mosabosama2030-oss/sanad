@@ -69,6 +69,9 @@ class Memory(
 
     fun onMessageDeleted(messageUid: String): Int = capture.onMessageDeleted(messageUid)
 
+    /** The whole conversation is gone, so everything said in it goes too. */
+    fun onChatDeleted(chatId: Long): Int = capture.onChatDeleted(chatId)
+
     /** Null means: nothing in memory answers this, let the model or the engine answer. */
     fun handle(chatId: Long, question: String): MemoryAnswer? {
         val ctx = Pack.Context(today = today(), chatId = chatId, store = store)

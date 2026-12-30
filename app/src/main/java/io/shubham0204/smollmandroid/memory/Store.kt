@@ -30,6 +30,8 @@ interface MemoryStore {
     fun segmentsWithTag(tag: String, limit: Int = 200): List<Segment>
     fun tagsOf(segmentId: Long): List<String>
     fun segmentsOfMessage(messageUid: String): List<Segment>
+    /** Every segment that came from one chat, so deleting the chat can delete what it said. */
+    fun segmentsOfChat(chatId: Long, limit: Int = 20000): List<Segment>
     fun segmentCount(): Int
     fun deleteSegments(ids: List<Long>)
 

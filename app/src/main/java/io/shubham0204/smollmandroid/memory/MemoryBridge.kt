@@ -46,6 +46,9 @@ object MemoryBridge {
 
     fun onMessageDeleted(messageUid: String): Int = m()?.onMessageDeleted(messageUid) ?: 0
 
+    /** Call when a chat is deleted, with the id, before or after the rows go — the id is all it needs. */
+    fun onChatDeleted(chatId: Long): Int = m()?.onChatDeleted(chatId) ?: 0
+
     // ---- the fact contract the brains agent codes against -------------------------------------
     fun fact(subject: String): FactService.View? = m()?.facts()?.fact(subject)
 

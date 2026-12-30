@@ -1,0 +1,48 @@
+# DEFINITIVE FILE LIST — the memory package, exactly these paths and nothing else
+# generated 2026-12-30T12:23:44Z
+# sha256 is the full hash: verify with sha256sum, byte identity is the point of this file.
+# Anything under these two roots that is NOT listed must be deleted, not overwritten.
+
+MAIN (app/src/main/java/io/shubham0204/smollmandroid/memory/)
+f7345feee310dddd67400d1f30d6459ffa8420974c5fd238c243321a735c5247  app/src/main/java/io/shubham0204/smollmandroid/memory/Backup.kt
+fc22a2265fd3d6d9d9a4a3bac0593afcbe4c903e6f3e516d7ace6442c2bff2c2  app/src/main/java/io/shubham0204/smollmandroid/memory/Capture.kt
+c9f8a704adbaa04080e892574d8f930cf5e35c46044648760b1de495c908795f  app/src/main/java/io/shubham0204/smollmandroid/memory/Classifier.kt
+1b1cf4e173fe2f2016b9c7d0d40c9032aa9f0c0f6ecc3073d9f8d90fb6977ef1  app/src/main/java/io/shubham0204/smollmandroid/memory/Days.kt
+432b5be1bfb0a28159ec0dde5957b531dbdc44d2d09c13c3e1029ea325278b3b  app/src/main/java/io/shubham0204/smollmandroid/memory/Deletion.kt
+6ae331bd70a2614c8969400d0273d73e7d44070c88b9ffa2e67a30f3e142e325  app/src/main/java/io/shubham0204/smollmandroid/memory/Entities.kt
+77029f633259a8981d2478c48f9adb415213ffd7f3d349a366eaa5d135ca446e  app/src/main/java/io/shubham0204/smollmandroid/memory/Facts.kt
+ab5facde82cd56905bcb640e8aca9b22297f4fff861f15b3f742b1256bbe58a0  app/src/main/java/io/shubham0204/smollmandroid/memory/Memory.kt
+33234b09b2f65072aa7257bbcb288bbce924af6f19689931b508d229b2c97b1c  app/src/main/java/io/shubham0204/smollmandroid/memory/MemoryBridge.kt
+d1666115802d2b2d68a637c9c06432606af0c8b0238f22a171bb338256b695a1  app/src/main/java/io/shubham0204/smollmandroid/memory/MemorySeed.kt
+50dc8ab2c01c17d7f736c385a99bd08074fd7ab297de0b21386142dd61252275  app/src/main/java/io/shubham0204/smollmandroid/memory/Model.kt
+80d5d168d39c56da383226dc2397ca2d16c9abe755b29e4040284ae3a0d2e8fb  app/src/main/java/io/shubham0204/smollmandroid/memory/PromoCapture.kt
+21d08ff493c0917ab02aefe20b2fc27385562fa62f7a3098dbf3f0592e4ba9f9  app/src/main/java/io/shubham0204/smollmandroid/memory/PromoConditions.kt
+b785857325e900d6e3fc306be79cf3c6f9e085c9d1c125f48f7faeefd14aaaaf  app/src/main/java/io/shubham0204/smollmandroid/memory/Promos.kt
+a79db3551c083c4f918fd35ec2ebf4e8d01cdb72a7fdb6d9f9c4dc514cf735ca  app/src/main/java/io/shubham0204/smollmandroid/memory/SeedFacts.kt
+739f2503e330f7ad15f147a5fcee5fcd9a8fe12c625b4cbe5ddd908581a06c75  app/src/main/java/io/shubham0204/smollmandroid/memory/Segmenter.kt
+f365a0238b5c30acf12d813f9238b3727964b1a90f427a13cd26bf742bb254cd  app/src/main/java/io/shubham0204/smollmandroid/memory/Store.kt
+5c0b0865f35056e61fa39663617bdf1e8a33379465c1f144ea47eebbd6d6ee6b  app/src/main/java/io/shubham0204/smollmandroid/memory/Text.kt
+a11d6a5c38511a0caf4fa648a23a6542de5e314d4676c439bf57a592b64e1dcf  app/src/main/java/io/shubham0204/smollmandroid/memory/packs/EntityPack.kt
+25dcc036fc8ca8c7bb16feb677e4e75dd6b77a00cb25e86fc0b92db94c7f6b3d  app/src/main/java/io/shubham0204/smollmandroid/memory/packs/FactsPack.kt
+7a308c900f91e6a16dffe376775413fba953f8385b8133ab5f4b2b130c136c15  app/src/main/java/io/shubham0204/smollmandroid/memory/packs/HistoryPack.kt
+b6edc0f011438fb6a75ff8e4ffbe5ce248bd6c53c44073ba798c351dc290b729  app/src/main/java/io/shubham0204/smollmandroid/memory/packs/LongTextPack.kt
+85bfb17551dfb086a45399b8e552d5dfad420550686e2b875ed9bddb3945d6a8  app/src/main/java/io/shubham0204/smollmandroid/memory/packs/Pack.kt
+4a9cc5693288ba8ddd680643d446d65b0b067b45fa59a0420461a1021a12b3f4  app/src/main/java/io/shubham0204/smollmandroid/memory/packs/PrivacyPack.kt
+0967399110c80e3b8ba49c8827cd3e820af0965fee99801da1b27fc768eef80b  app/src/main/java/io/shubham0204/smollmandroid/memory/packs/PromosPack.kt
+3bcf27d233428329671a8932f99c58c49400f08394d03e69129d77911553fc6c  app/src/main/java/io/shubham0204/smollmandroid/memory/packs/QualityPack.kt
+ecbeb649e80a4064267e376faec64ed5f6d1bd9983be6b5c8bc75bef3638f950  app/src/main/java/io/shubham0204/smollmandroid/memory/packs/RelationsPack.kt
+e025965f3737ff6d456cf420702772edd61abeef79d9ec3a9db5db211caeb8e5  app/src/main/java/io/shubham0204/smollmandroid/memory/packs/TimePack.kt
+9518f74ad4e63f890778a87046fe2cef45520be8456b3510048a2817d92ca423  app/src/main/java/io/shubham0204/smollmandroid/memory/store/MemoryDao.kt
+3227c106da7baeaae3e40de8df011c1695c0ad32fa99a8d3ee495b80a61eb248  app/src/main/java/io/shubham0204/smollmandroid/memory/store/MemoryRoomStore.kt
+68c0e438dfa4499d5884b37f1cd2ce6e258d927ccab339ffaf3cfc068a559d21  app/src/main/java/io/shubham0204/smollmandroid/memory/store/MemoryRows.kt
+
+TEST (app/src/test/java/io/shubham0204/smollmandroid/memory/)
+1574964e9b05cb73785eacdd52cb879a5cf61a57477b684beb379135bc6e2bb2  app/src/test/java/io/shubham0204/smollmandroid/memory/MemoryCoreTest.kt
+e8174f3089070c6e49d2a8d84609a0854c6acfbb49089f91a8a768a02239b39d  app/src/test/java/io/shubham0204/smollmandroid/memory/InMemoryStore.kt
+
+HANDOFF — replacements for files I do not own, same paths, place as-is:
+552233eb4d0ed44d98a703d9c5519638883bc7e60926a9ff1f5b149de08ae93e  app/src/test/java/io/shubham0204/smollmandroid/sanad/IntegrationChain.kt
+cb56e1a1af53d53f698a51e047e79be6142c2096c90c7296e4125eb33df161f5  app/src/test/java/io/shubham0204/smollmandroid/sanad/IntegrationChainTest.kt
+
+# Not part of the app build, must not be placed under either root:
+#   harness/*.kt (belongs in tools/memory-harness/), stubs/RoomStubs.kt (local compile only)

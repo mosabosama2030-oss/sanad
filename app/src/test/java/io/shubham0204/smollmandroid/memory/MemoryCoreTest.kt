@@ -1,5 +1,6 @@
 package io.shubham0204.smollmandroid.memory
 
+import io.shubham0204.smollmandroid.memory.packs.Privacy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -54,6 +55,44 @@ class MemoryCoreTest {
     }
 
     // ---- notes and facts ------------------------------------------------------------------
+    @Test
+    fun `the screen gets the id of the note it shows and can delete it`() {
+        val f = fixture()
+        f.mem.onUserMessage(1, 1, "n1", "الغسيل بقى ٥٠ جنيه", ts(day, 10))
+        f.mem.onUserMessage(1, 2, "n2", "مراتي قالت إنها تعبانة", ts(day, 11))
+        val rows = Privacy.notes(f.store)
+        assertEquals(rows.map { it.line }, Privacy.inventory(f.store))
+        val row = rows.firstOrNull { it.text.contains("تعبانة") }
+        assertNotNull(row)
+        assertTrue(Privacy.deleteNote(f.store, row!!.segmentId))
+        assertNull(f.store.segment(row.segmentId))
+        assertTrue(f.store.recentSegments(50).any { it.text.contains("الغسيل") })
+    }
+
+    @Test
+    fun `the people list is people and deleting by the name removes what it showed`() {
+        val f = fixture()
+        f.mem.onUserMessage(1, 1, "p0", "أنا في المعادي النهاردة", ts(day, 9))
+        f.mem.onUserMessage(1, 2, "p1", "مراتي قالت إنها تعبانة", ts(day, 10))
+        f.mem.onUserMessage(1, 3, "p2", "مراتي عايزة تروح الشغل بدري", ts(day, 11))
+        val names = Privacy.people(f.store).map { it.name }
+        assertTrue(names.contains("مراتي"))
+        assertTrue(names.none { it.contains("المعادي") })
+        assertTrue(Privacy.deleteEverythingAbout(f.store, "مراتي") >= 1)
+        assertEquals(0, f.store.mentionsOf("person:مراتي").size)
+        assertTrue(f.store.recentSegments(50).none { it.text.contains("تعبانة") })
+        assertTrue(f.store.recentSegments(50).any { it.text.contains("المعادي") })
+    }
+
+    @Test
+    fun `a name that matches nobody deletes nothing`() {
+        val f = fixture()
+        f.mem.onUserMessage(1, 1, "q1", "مراتي قالت إنها تعبانة", ts(day, 10))
+        val before = f.store.counts()
+        assertEquals(0, Privacy.deleteEverythingAbout(f.store, "حد مش موجود"))
+        assertEquals(before, f.store.counts())
+    }
+
     @Test
     fun `a category word never becomes a fact of its own`() {
         val f = fixture()

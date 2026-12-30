@@ -23,7 +23,10 @@ class ChunkingPack : Pack {
     override val name: String = "chunking"
 
     /** Windows of segments with an overlap, so no sentence is ever alone at a cut. */
-    fun index(store: MemoryStore, docId: String, segments: List<Segment>, window: Int = WINDOW, overlap: Int = OVERLAP): List<Chunk> {
+    fun index(store: MemoryStore, docId: String, segments: List<Segment>, window: Int = WINDOW, overlap: Int = OVERLAP): List<Chunk> =
+        store.transaction { indexIn(store, docId, segments, window, overlap) }
+
+    private fun indexIn(store: MemoryStore, docId: String, segments: List<Segment>, window: Int, overlap: Int): List<Chunk> {
         if (segments.isEmpty()) return emptyList()
         store.deleteChunksOf(docId)
         val out = ArrayList<Chunk>()
@@ -52,7 +55,9 @@ class HierarchyPack : Pack {
 
     override val name: String = "hierarchy"
 
-    fun build(store: MemoryStore, docId: String): List<ChunkSummary> {
+    fun build(store: MemoryStore, docId: String): List<ChunkSummary> = store.transaction { buildIn(store, docId) }
+
+    private fun buildIn(store: MemoryStore, docId: String): List<ChunkSummary> {
         val chunks = store.chunksOf(docId)
         if (chunks.isEmpty()) return emptyList()
         store.deleteChunkSummaries(docId)

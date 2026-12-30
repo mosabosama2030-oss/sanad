@@ -6,16 +6,21 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
+import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
+import io.shubham0204.smollmandroid.data.dto.ImportExportChatDTO
+import io.shubham0204.smollmandroid.data.dto.toChat
+import io.shubham0204.smollmandroid.data.dto.toChatMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.runBlocking
 import org.koin.core.annotation.Single
+import java.io.File
 import java.util.Date
 
 @Database(
     entities = [Chat::class, ChatMessage::class, LLMModel::class, Task::class, Folder::class],
-    version = 3,
+    version = 4,
 )
 @TypeConverters(Converters::class)
 abstract class AppRoomDatabase : RoomDatabase() {
@@ -44,11 +49,36 @@ private val MIGRATION_2_3 =
         }
     }
 
+/**
+ * 3 -> 4: a message gets a time and an identity that outlives the row id.
+ *
+ * Existing rows get a real unique uid rather than sharing one empty string, because the unique index
+ * would otherwise refuse to be created. Their createdAt stays 0, which the app reads as "unknown" -
+ * the alternative was to stamp every old message with the migration's own clock, which would be a
+ * made-up date sitting in his history forever.
+ */
+private val MIGRATION_3_4 =
+    object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE ChatMessage ADD COLUMN createdAt INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE ChatMessage ADD COLUMN uid TEXT NOT NULL DEFAULT ''")
+            db.execSQL("UPDATE ChatMessage SET uid = lower(hex(randomblob(16)))")
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS index_ChatMessage_uid ON ChatMessage(uid)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS index_ChatMessage_chatId ON ChatMessage(chatId)",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_Chat_folderId ON Chat(folderId)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_Chat_dateUsed ON Chat(dateUsed)")
+        }
+    }
+
 @Single
-class AppDB(context: Context, private val sharedPrefStore: SharedPrefStore) {
+class AppDB(private val context: Context, private val sharedPrefStore: SharedPrefStore) {
     private val db =
         Room.databaseBuilder(context, AppRoomDatabase::class.java, "app-database")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
 
     /** Get all chats from the database sorted by dateUsed in descending order. */
@@ -123,6 +153,7 @@ class AppDB(context: Context, private val sharedPrefStore: SharedPrefStore) {
         newSettings: GlobalChatSettings,
     ) =
         runBlocking(Dispatchers.IO) {
+            db.withTransaction {
             db.chatsDao().getAllChatsList().forEach { chat ->
                 val updatedChat =
                     chat.copy(
@@ -185,13 +216,35 @@ class AppDB(context: Context, private val sharedPrefStore: SharedPrefStore) {
                     db.chatsDao().updateChat(updatedChat)
                 }
             }
+            }
         }
 
     /** Update the chat in the database. */
     fun updateChat(modifiedChat: Chat) =
         runBlocking(Dispatchers.IO) { db.chatsDao().updateChat(modifiedChat) }
 
-    fun deleteChat(chat: Chat) = runBlocking(Dispatchers.IO) { db.chatsDao().deleteChat(chat.id) }
+    /**
+     * Deletes a chat and everything in it.
+     *
+     * Children first and both inside one transaction: the old code deleted the chat row and left the
+     * messages to a second call, so a crash between them orphaned every message in the chat for good,
+     * and local search kept handing them to the model.
+     */
+    fun deleteChat(chat: Chat) =
+        runBlocking(Dispatchers.IO) {
+            db.withTransaction {
+                db.chatMessagesDao().deleteMessages(chat.id)
+                db.chatsDao().deleteChat(chat.id)
+            }
+        }
+
+    fun deleteChat(chatId: Long) =
+        runBlocking(Dispatchers.IO) {
+            db.withTransaction {
+                db.chatMessagesDao().deleteMessages(chatId)
+                db.chatsDao().deleteChat(chatId)
+            }
+        }
 
     fun getChatsCount(): Long = runBlocking(Dispatchers.IO) { db.chatsDao().getChatsCount() }
 
@@ -206,29 +259,135 @@ class AppDB(context: Context, private val sharedPrefStore: SharedPrefStore) {
     fun getMessagesForModel(chatId: Long): List<ChatMessage> =
         runBlocking(Dispatchers.IO) { db.chatMessagesDao().getMessagesForModel(chatId) }
 
-    /** Every message stored in the app, newest last. Used by local search. */
-    fun getAllMessages(): List<ChatMessage> =
-        runBlocking(Dispatchers.IO) { db.chatMessagesDao().getAllMessages() }
+    /** How many messages are stored, so search can tell whether it needs to rebuild. */
+    fun countMessages(): Long = runBlocking(Dispatchers.IO) { db.chatMessagesDao().countMessages() }
 
-    fun addMessages(messages: List<ChatMessage>) =
+    /** One page of messages, newest first. Search walks pages; nothing reads the whole table. */
+    fun getMessagesPage(limit: Int, offset: Int): List<ChatMessage> =
+        runBlocking(Dispatchers.IO) { db.chatMessagesDao().getMessagesPage(limit, offset) }
+
+    fun getMessageByUid(uid: String): ChatMessage? =
+        runBlocking(Dispatchers.IO) { db.chatMessagesDao().getMessageByUid(uid) }
+
+    fun addMessages(messages: List<ChatMessage>): List<Long> =
         runBlocking(Dispatchers.IO) {
             db.chatMessagesDao().insertMessages(messages)
         }
 
-    fun addUserMessage(chatId: Long, message: String) =
+    /**
+     * Stores a user message and hands it back, because whoever captures it needs its uid and its
+     * time, not "the newest row in this chat".
+     */
+    fun addUserMessage(chatId: Long, message: String): ChatMessage =
+        runBlocking(Dispatchers.IO) { insertMessage(chatId, message, isUserMessage = true) }
+
+    fun addAssistantMessage(chatId: Long, message: String): ChatMessage =
+        runBlocking(Dispatchers.IO) { insertMessage(chatId, message, isUserMessage = false) }
+
+    private suspend fun insertMessage(
+        chatId: Long,
+        message: String,
+        isUserMessage: Boolean,
+    ): ChatMessage {
+        val row =
+            ChatMessage(
+                chatId = chatId,
+                message = message,
+                isUserMessage = isUserMessage,
+                createdAt = System.currentTimeMillis(),
+            )
+        val id = db.chatMessagesDao().insertMessage(row)
+        return row.copy(id = id)
+    }
+
+    /**
+     * One user turn, atomically: touch the chat, clear it if it is a stateless task, and store the
+     * message. Three separate writes with a crash between them left a chat marked as used with no
+     * message in it, or a task holding the previous turn's leftovers.
+     */
+    fun beginUserTurn(chat: Chat, text: String, store: Boolean): ChatMessage? =
         runBlocking(Dispatchers.IO) {
-            db.chatMessagesDao()
-                .insertMessage(
-                    ChatMessage(chatId = chatId, message = message, isUserMessage = true),
-                )
+            db.withTransaction {
+                db.chatsDao().updateChat(chat)
+                if (chat.isTask) {
+                    db.chatMessagesDao().deleteMessages(chat.id)
+                }
+                if (store) insertMessage(chat.id, text, isUserMessage = true) else null
+            }
         }
 
-    fun addAssistantMessage(chatId: Long, message: String) =
+    /** A whole chat from a file: the chat and its messages land together or not at all. */
+    fun importChat(dto: ImportExportChatDTO, folderExists: (Long) -> Boolean): Chat =
         runBlocking(Dispatchers.IO) {
-            db.chatMessagesDao()
-                .insertMessage(
-                    ChatMessage(chatId = chatId, message = message, isUserMessage = false),
-                )
+            db.withTransaction {
+                val chat = dto.toChat().let { if (folderExists(it.folderId)) it else it.copy(folderId = -1L) }
+                val newChatId = db.chatsDao().insertChat(chat)
+                db.chatMessagesDao().insertMessages(dto.messages.map { it.toChatMessage(newChatId) })
+                chat.copy(id = newChatId)
+            }
+        }
+
+    /**
+     * A new chat and its messages written together, for the quick-action screen.
+     *
+     * The three writes that stood here were separate: a failure after the chat row left an empty
+     * chat with the right name and nothing in it, and no error he would see.
+     */
+    fun addChatWithMessages(
+        chatName: String,
+        chatTemplate: String,
+        systemPrompt: String?,
+        llmModelId: Long,
+        messages: List<ChatMessage>,
+    ): Chat =
+        runBlocking(Dispatchers.IO) {
+            db.withTransaction {
+                val globalSettings = sharedPrefStore.getGlobalChatSettings()
+                val newChat =
+                    Chat(
+                        name = chatName,
+                        systemPrompt = systemPrompt ?: globalSettings.systemPrompt,
+                        dateCreated = Date(),
+                        dateUsed = Date(),
+                        llmModelId = llmModelId,
+                        minP = globalSettings.minP,
+                        temperature = globalSettings.temperature,
+                        nThreads = globalSettings.nThreads,
+                        useMmap = globalSettings.useMmap,
+                        useMlock = globalSettings.useMlock,
+                        nGpuLayers = globalSettings.nGpuLayers,
+                        enableCpuInference = globalSettings.enableCpuInference,
+                        contextSize = globalSettings.contextSize,
+                        chatTemplate = chatTemplate,
+                        isTask = false,
+                    )
+                val newChatId = db.chatsDao().insertChat(newChat)
+                val now = System.currentTimeMillis()
+                db.chatMessagesDao()
+                    .insertMessages(
+                        messages.map {
+                            it.copy(chatId = newChatId, id = 0L, createdAt = it.createdAt.takeIf { t -> t > 0L } ?: now)
+                        },
+                    )
+                newChat.copy(id = newChatId)
+            }
+        }
+
+    /**
+     * One consistent copy of this database for the backup pack to carry.
+     *
+     * A checkpoint first, so the copy is the database as it stands rather than a file missing
+     * whatever is still sitting in the write-ahead log.
+     */
+    fun snapshotTo(target: File) =
+        runBlocking(Dispatchers.IO) {
+            db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").close()
+            val source = context.getDatabasePath("app-database")
+            source.copyTo(target, overwrite = true)
+            for (suffix in listOf("-wal", "-shm")) {
+                val side = File(source.path + suffix)
+                if (side.exists()) side.copyTo(File(target.path + suffix), overwrite = true)
+            }
         }
 
     fun deleteMessage(messageId: Long) =
@@ -264,8 +423,10 @@ class AppDB(context: Context, private val sharedPrefStore: SharedPrefStore) {
 
     fun deleteModel(id: Long) =
         runBlocking(Dispatchers.IO) {
-            db.llmModelDao().deleteModel(id)
-            db.chatsDao().clearModelId(id)
+            db.withTransaction {
+                db.llmModelDao().deleteModel(id)
+                db.chatsDao().clearModelId(id)
+            }
         }
 
     // Tasks
@@ -294,17 +455,30 @@ class AppDB(context: Context, private val sharedPrefStore: SharedPrefStore) {
     fun updateFolder(folder: Folder) =
         runBlocking(Dispatchers.IO) { db.folderDao().updateFolder(folder) }
 
+    fun folderExists(folderId: Long): Boolean =
+        folderId >= 0L && runBlocking(Dispatchers.IO) { db.folderDao().countFolder(folderId) } > 0L
+
     /** Deletes the folder from the Folder table only */
     fun deleteFolder(folderId: Long) =
         runBlocking(Dispatchers.IO) {
-            db.folderDao().deleteFolder(folderId)
-            db.chatsDao().updateFolderIds(folderId, -1L)
+            db.withTransaction {
+                db.folderDao().deleteFolder(folderId)
+                db.chatsDao().updateFolderIds(folderId, -1L)
+            }
         }
 
-    /** Deletes the folder from the Folder table and corresponding chats from the Chat table */
+    /**
+     * Deletes the folder, its chats, and the messages inside those chats.
+     *
+     * The messages were the leak: the chats went and every message in them stayed in the table,
+     * orphaned and still handed to local search. One transaction, children first.
+     */
     fun deleteFolderWithChats(folderId: Long) =
         runBlocking(Dispatchers.IO) {
-            db.folderDao().deleteFolder(folderId)
-            db.chatsDao().deleteChatsInFolder(folderId)
+            db.withTransaction {
+                db.chatMessagesDao().deleteMessagesInFolder(folderId)
+                db.chatsDao().deleteChatsInFolder(folderId)
+                db.folderDao().deleteFolder(folderId)
+            }
         }
 }

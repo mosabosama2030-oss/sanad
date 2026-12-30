@@ -21,6 +21,7 @@ import androidx.compose.runtime.Stable
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.Ignore
+import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
@@ -45,7 +46,10 @@ object DateSerializer : KSerializer<Date> {
         PrimitiveSerialDescriptor("Date", PrimitiveKind.LONG)
 }
 
-@Entity(tableName = "Chat")
+@Entity(
+    tableName = "Chat",
+    indices = [Index("folderId"), Index("dateUsed")],
+)
 @Stable
 @Serializable
 data class Chat(

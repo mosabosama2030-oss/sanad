@@ -173,4 +173,338 @@ class SanadEngineTest {
         val b = engine.respond("الساعة كام").reply.text
         assertEquals(a, b)
     }
-                                                        }
+                                                        
+    // ---- one test per case of testset.json -------------------------------------------------
+    // The aggregate test above reports "accuracy too low" and nothing else, which in CI is a
+    // number nobody can act on. Each case gets its own method so the run names the question that
+    // failed instead of the set that did.
+
+    private fun checkCase(q: String, expected: String?) {
+        val ans = engine.respond(q, DialogueState())
+        if (expected == null) {
+            assertTrue("«$q» should fall back, got ${ans.reply.intentId}", ans.reply.kind != ReplyKind.ANSWER)
+        } else {
+            assertEquals("«$q» expected $expected, got ${ans.reply.intentId}", expected, ans.reply.intentId)
+        }
+    }
+
+    @Test
+    fun q00() {
+        checkCase("السلام عليكم ورحمة الله", "greet_hello")
+    }
+
+    @Test
+    fun q01() {
+        checkCase("اهلا يا سند", "greet_hello")
+    }
+
+    @Test
+    fun q02() {
+        checkCase("إزيك يا صاحبي", "greet_hello")
+    }
+
+    @Test
+    fun q03() {
+        checkCase("اخبارك", "greet_hello")
+    }
+
+    @Test
+    fun q04() {
+        checkCase("صباح الخير عليك", "greet_morning")
+    }
+
+    @Test
+    fun q05() {
+        checkCase("مساء الخير يا سند", "greet_night")
+    }
+
+    @Test
+    fun q06() {
+        checkCase("شكرا جزيلا", "thanks")
+    }
+
+    @Test
+    fun q07() {
+        checkCase("متشكر جدا على المساعدة", "thanks")
+    }
+
+    @Test
+    fun q08() {
+        checkCase("تسلم يا سند", "thanks")
+    }
+
+    @Test
+    fun q09() {
+        checkCase("انا ماشي دلوقتي", "goodbye")
+    }
+
+    @Test
+    fun q10() {
+        checkCase("انت مين بالظبط", "who_are_you")
+    }
+
+    @Test
+    fun q11() {
+        checkCase("اسمك ايه يا سند", "who_are_you")
+    }
+
+    @Test
+    fun q12() {
+        checkCase("انت روبوت ولا انسان", "are_you_robot")
+    }
+
+    @Test
+    fun q13() {
+        checkCase("هل انت موديل لغوي", "are_you_robot")
+    }
+
+    @Test
+    fun q14() {
+        checkCase("بتعرف تعمل ايه يا سند", "capabilities")
+    }
+
+    @Test
+    fun q15() {
+        checkCase("ازاي استخدمك", "how_to_use")
+    }
+
+    @Test
+    fun q16() {
+        checkCase("بتشتغل على نت", "privacy_offline")
+    }
+
+    @Test
+    fun q17() {
+        checkCase("هل بتحتاج انترنت", "privacy_offline")
+    }
+
+    @Test
+    fun q18() {
+        checkCase("كلامي بيروح لحد", "privacy_offline")
+    }
+
+    @Test
+    fun q19() {
+        checkCase("النهاردة تاريخ كام", "date_today")
+    }
+
+    @Test
+    fun q20() {
+        checkCase("تاريخ اليوم ايه", "date_today")
+    }
+
+    @Test
+    fun q21() {
+        checkCase("احسبلي 240*0.17", "math_calc")
+    }
+
+    @Test
+    fun q22() {
+        checkCase("كام 15 زايد 27", "math_calc")
+    }
+
+    @Test
+    fun q23() {
+        checkCase("احسب ١٢ في ٨", "math_calc")
+    }
+
+    @Test
+    fun q24() {
+        checkCase("الجو حر ولا ايه", "weather_unknown")
+    }
+
+    @Test
+    fun q25() {
+        checkCase("فيه اخبار ايه النهاردة", "news_unknown")
+    }
+
+    @Test
+    fun q26() {
+        checkCase("سعر الدولار بكام", "price_unknown")
+    }
+
+    @Test
+    fun q27() {
+        checkCase("الذهب وصل كام", "price_unknown")
+    }
+
+    @Test
+    fun q28() {
+        checkCase("مين اللي اخترع التليفون", "facts_unknown")
+    }
+
+    @Test
+    fun q29() {
+        checkCase("لخصلي الاجتماع ده", "summarize_unknown")
+    }
+
+    @Test
+    fun q30() {
+        checkCase("ترجم الكلام ده للانجليزي", "translate_unknown")
+    }
+
+    @Test
+    fun q31() {
+        checkCase("قولي نكتة تضحك", "joke")
+    }
+
+    @Test
+    fun q32() {
+        checkCase("عندك نكتة مصرية", "joke")
+    }
+
+    @Test
+    fun q33() {
+        checkCase("انت شاطر بجد", "compliment_reply")
+    }
+
+    @Test
+    fun q34() {
+        checkCase("معلش على السؤال", "apology")
+    }
+
+    @Test
+    fun q35() {
+        checkCase("قول تاني مش سمعت", "repeat_last")
+    }
+
+    @Test
+    fun q36() {
+        checkCase("ربنا يكرمك يا سند", "thanks_polite")
+    }
+
+    @Test
+    fun q37() {
+        checkCase("الشيفت بتاعي هيخلص الساعة كام", "shift_end")
+    }
+
+    @Test
+    fun q38() {
+        checkCase("لو بدأت 2 العصر وشيفت 8 ساعات هخلص امتى", "shift_end")
+    }
+
+    @Test
+    fun q39() {
+        checkCase("متى ينتهي دوامي", "shift_end")
+    }
+
+    @Test
+    fun q40() {
+        checkCase("اشتغلت من 8 الصبح لـ 4 العصر كام ساعة", "hours_worked")
+    }
+
+    @Test
+    fun q41() {
+        checkCase("عدد ساعات شغلي كام", "hours_worked")
+    }
+
+    @Test
+    fun q42() {
+        checkCase("أجر اليوم بكام لو اشتغلت 8 ساعات بسعر 30", "daily_pay")
+    }
+
+    @Test
+    fun q43() {
+        checkCase("احسبلي الأوفر تايم 4 ساعات بسعر 25 ومضاعف 1.5", "overtime_pay")
+    }
+
+    @Test
+    fun q44() {
+        checkCase("الأوفر تايم بيتحسب ازاي", "overtime_pay")
+    }
+
+    @Test
+    fun q45() {
+        checkCase("راتب الشهر كام لو 26 يوم و 8 ساعات بسعر 30", "monthly_pay")
+    }
+
+    @Test
+    fun q46() {
+        checkCase("مرتبي الشهري كام", "monthly_pay")
+    }
+
+    @Test
+    fun q47() {
+        checkCase("سعر الساعة كام لو خدت 3000 على 120 ساعة", "hourly_rate")
+    }
+
+    @Test
+    fun q48() {
+        checkCase("احسبلي نسبة 10 في المية من 500", "percent_of")
+    }
+
+    @Test
+    fun q49() {
+        checkCase("النسبة المئوية من المبلغ", "percent_of")
+    }
+
+    @Test
+    fun q50() {
+        checkCase("عمولتي كام لو المبيعات 20000 والنسبة 3", "commission_calc")
+    }
+
+    @Test
+    fun q51() {
+        checkCase("نقسم الفاتورة 600 على 4", "split_bill")
+    }
+
+    @Test
+    fun q52() {
+        checkCase("اكتبلي طلب أجازة يوم الخميس", "leave_request_text")
+    }
+
+    @Test
+    fun q53() {
+        checkCase("اكتبلي رسالة تبديل شيفت يوم السبت", "shift_swap_text")
+    }
+
+    @Test
+    fun q54() {
+        checkCase("شيفتي امتى بكرة", "schedule_unknown")
+    }
+
+    @Test
+    fun q55() {
+        checkCase("اتأخرت ساعة يتخصم كام بسعر 30 ومضاعف 1", "late_deduction")
+    }
+
+    @Test
+    fun q56() {
+        checkCase("افتحلي اليوتيوب", null)
+    }
+
+    @Test
+    fun q57() {
+        checkCase("ابعت رسالة لامي", null)
+    }
+
+    @Test
+    fun q58() {
+        checkCase("اطلبلي أكل", null)
+    }
+
+    @Test
+    fun q59() {
+        checkCase("حول 500 جنيه لدولار", null)
+    }
+
+    @Test
+    fun q60() {
+        checkCase("امتى مات صلاح الدين", null)
+    }
+
+    @Test
+    fun q61() {
+        checkCase("اعملي خطة تمرين أسبوع", null)
+    }
+
+    @Test
+    fun q62() {
+        checkCase("اكتبلي كود بايثون", null)
+    }
+
+    @Test
+    fun q63() {
+        checkCase("نزل اغنية", null)
+    }
+}

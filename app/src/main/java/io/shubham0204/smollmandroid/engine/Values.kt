@@ -135,9 +135,58 @@ object Values {
                 if (base != null) out["result"] = fmtNum(base * n("percent") / 100.0)
             }
             "split" -> if (n("people") != 0.0) out["result"] = fmtNum(n("total") / n("people"))
+            // The date kinds need no facts, so they are answered from the clock alone. The money
+            // kinds that read the fact store come after the reader exists, not before.
+            "date_tomorrow" -> {
+                val d = now.toLocalDate().plusDays(1)
+                out["date"] = d.toString()
+                out["weekday"] = weekdayName(d)
+            }
+            "date_after_tomorrow" -> {
+                val d = now.toLocalDate().plusDays(2)
+                out["date"] = d.toString()
+                out["weekday"] = weekdayName(d)
+            }
+            "date_after_days" -> {
+                val days = n("days").toInt()
+                val d = now.toLocalDate().plusDays(days.toLong())
+                out["days"] = fmtNum(n("days"))
+                out["date"] = d.toString()
+                out["weekday"] = weekdayName(d)
+            }
+            "days_left_in_month" -> {
+                val d = now.toLocalDate()
+                out["left"] = fmtNum((d.lengthOfMonth() - d.dayOfMonth).toDouble())
+                out["last_day"] = d.withDayOfMonth(d.lengthOfMonth()).toString()
+            }
+            "last_day_of_month" -> {
+                val d = now.toLocalDate().withDayOfMonth(now.toLocalDate().lengthOfMonth())
+                out["last_day"] = d.toString()
+                out["weekday"] = weekdayName(d)
+            }
+            "next_month" -> {
+                val d = now.toLocalDate().plusMonths(1).withDayOfMonth(1)
+                out["month"] = monthName(d.monthValue)
+                out["first_day"] = d.toString()
+                out["weekday"] = weekdayName(d)
+            }
+            "month_name" -> out["month"] = monthName(now.monthValue)
+            "price_per_km" -> {
+                out["price"] = fmtNum(n("price"))
+                out["km"] = fmtNum(n("km"))
+                out["per_km"] = if (n("km") != 0.0) fmtNum(n("price") / n("km")) else fmtNum(0.0)
+            }
         }
         return out
     }
+
+    private val MONTHS_AR =
+        listOf(
+            "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+            "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر",
+        )
+
+    fun monthName(month: Int): String = MONTHS_AR.getOrElse(month - 1) { month.toString() }
 
     fun weekdayName(date: LocalDate): String =
         when (date.dayOfWeek.value) {

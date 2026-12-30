@@ -141,6 +141,23 @@ fun main(args: Array<String>) {
         println("SMOKE1 ${a1.reply.kind} ${a1.reply.intentId}")
         val a2 = e.respond("وكمان؟", st)
         println("SMOKE2 ${a2.reply.kind} ${a2.reply.intentId} ${a2.trace.filter { it.name == "context" }.map { it.detail }}")
+        val a3 = e.respond("2 العصر", st)
+        println("SMOKE3 ${a3.reply.kind} ${a3.reply.intentId} ${a3.trace.filter { it.name == "context" }.map { it.detail }} :: ${a3.reply.text.take(70)}")
+        val a4 = e.respond("8 ساعات", st)
+        println("SMOKE4 ${a4.reply.kind} ${a4.reply.intentId} ${a4.trace.filter { it.name == "context" }.map { it.detail }} :: ${a4.reply.text.take(70)}")
+        val plain = SanadEngine(domains, null, facts)
+        val pst = DialogueState()
+        val p1 = plain.respond("الشيفت بتاعي هيخلص امتى؟", pst)
+        val p2 = plain.respond("2 العصر", pst)
+        val p3 = plain.respond("8 ساعات", pst)
+        println("OFF1 ${p1.reply.kind} ${p1.reply.intentId}")
+        println("OFF2 ${p2.reply.kind} ${p2.reply.intentId} :: ${p2.reply.text.take(70)}")
+        println("OFF3 ${p3.reply.kind} ${p3.reply.intentId} :: ${p3.reply.text.take(70)}")
+        println("SLOTS " + pst.slots.map { "${it.key}=${it.value.value}(${it.value.source})" })
+        println("RENDER " + pst.lastRender)
+        println("COMPUTE " + io.shubham0204.smollmandroid.engine.Values.compute("shift_end", mapOf("start" to 840.0, "hours" to 8.0), java.time.LocalDateTime.now(), emptyMap()))
+        val a5 = e.respond("لأ، أنا بدأت 3", st)
+        println("SMOKE5 ${a5.reply.kind} ${a5.reply.intentId} ${a5.trace.filter { it.name == "context" }.map { it.detail }} :: ${a5.reply.text.take(70)}")
     }
 
     if (want == "all" || want == "adversarial") {

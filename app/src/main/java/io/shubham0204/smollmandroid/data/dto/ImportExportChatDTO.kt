@@ -18,6 +18,7 @@ package io.shubham0204.smollmandroid.data.dto
 
 import io.shubham0204.smollmandroid.data.Chat
 import kotlinx.serialization.Serializable
+import java.util.Date
 
 @Serializable
 data class ImportExportChatDTO(
@@ -34,6 +35,16 @@ data class ImportExportChatDTO(
     var contextSizeConsumed: Int = 0,
     var chatTemplate: String = "",
     var isTask: Boolean = false,
+    /**
+     * The chat's own dates, in epoch milliseconds, and the folder it lived in.
+     *
+     * All three were missing, so an imported chat claimed it was created today and landed in no
+     * folder. They default to zero so a file written by an older build still parses; zero means
+     * "the file did not carry it", and only then does the import fall back to the current time.
+     */
+    var dateCreated: Long = 0L,
+    var dateUsed: Long = 0L,
+    var folderId: Long = -1L,
     var messages: List<ImportExportChatMessageDTO> = emptyList(),
 )
 
@@ -52,11 +63,15 @@ fun Chat.toImportExportChatDTO(): ImportExportChatDTO {
         contextSizeConsumed = contextSizeConsumed,
         chatTemplate = chatTemplate,
         isTask = isTask,
+        dateCreated = dateCreated.time,
+        dateUsed = dateUsed.time,
+        folderId = folderId,
         messages = emptyList(),
     )
 }
 
 fun ImportExportChatDTO.toChat(): Chat {
+    val now = Date()
     return Chat(
         name = name,
         systemPrompt = systemPrompt,
@@ -71,5 +86,8 @@ fun ImportExportChatDTO.toChat(): Chat {
         contextSizeConsumed = contextSizeConsumed,
         chatTemplate = chatTemplate,
         isTask = isTask,
+        dateCreated = if (dateCreated > 0L) Date(dateCreated) else now,
+        dateUsed = if (dateUsed > 0L) Date(dateUsed) else now,
+        folderId = folderId,
     )
 }

@@ -18,17 +18,27 @@ package io.shubham0204.smollmandroid.data.dto
 
 import io.shubham0204.smollmandroid.data.ChatMessage
 import kotlinx.serialization.Serializable
+import java.util.UUID
 
 @Serializable
 data class ImportExportChatMessageDTO(
     var message: String = "",
     var isUserMessage: Boolean = false,
+    /** When it was written, in epoch milliseconds. Zero means the file did not carry it. */
+    var createdAt: Long = 0L,
+    /**
+     * The message's stable identity. This is what a stored reference points at, so it travels with
+     * the message through export and import while the row id does not.
+     */
+    var uid: String = "",
 )
 
 fun ChatMessage.toImportExportChatMessageDTO(): ImportExportChatMessageDTO {
     return ImportExportChatMessageDTO(
         message = message,
         isUserMessage = isUserMessage,
+        createdAt = createdAt,
+        uid = uid,
     )
 }
 
@@ -38,5 +48,7 @@ fun ImportExportChatMessageDTO.toChatMessage(chatId: Long): ChatMessage {
         chatId = chatId,
         message = message,
         isUserMessage = isUserMessage,
+        createdAt = createdAt,
+        uid = uid.ifBlank { UUID.randomUUID().toString() },
     )
 }

@@ -67,6 +67,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.koin.android.annotation.KoinViewModel
 import java.util.Date
@@ -805,10 +806,16 @@ class ChatScreenViewModel(
         // summary that quoted this message, all keyed by that uid; without this call the chat says
         // the message is gone and the memory still holds every word of it.
         val uid = appDB.messageUid(messageId)
-        appDB.deleteMessage(messageId)
+        // Memory first, then the chat row. Two database files means no transaction spans them, so
+        // one of the two orders survives a crash and the other does not: deleting the row first
+        // leaves the words in memory, searchable and quotable, with nothing to repair them. This
+        // way a crash leaves the message in the chat, and capture is idempotent per uid, so it is
+        // re-captured. A visible failure beats an invisible one - do not "fix" this back to
+        // children-first, which is the right order only inside a single database.
         if (uid != null) {
-            viewModelScope.launch(Dispatchers.IO) { MemoryBridge.onMessageDeleted(uid) }
+            runBlocking(Dispatchers.IO) { MemoryBridge.onMessageDeleted(uid) }
         }
+        appDB.deleteMessage(messageId)
     }
 
     private val sanadEngine by lazy { SanadEngine(context) }
@@ -943,15 +950,17 @@ class ChatScreenViewModel(
         // The chat and its messages go together, children first, in one transaction. Memory is told
         // too: it holds every segment of every message in this chat, and a delete that leaves those
         // behind means the chat is gone from the screen and still quotable in the memory.
+        // Memory first, for the same reason as deleteMessage: the two files share no transaction,
+        // and a chat whose words survive in memory is a lie the settings screen tells.
+        runBlocking(Dispatchers.IO) { MemoryBridge.onChatDeleted(chat.id) }
         appDB.deleteChat(chat)
-        viewModelScope.launch(Dispatchers.IO) { MemoryBridge.onChatDeleted(chat.id) }
         switchChat(appDB.loadDefaultChat())
     }
 
     private fun deleteChatMessages(chat: Chat) {
         stopGeneration()
+        runBlocking(Dispatchers.IO) { MemoryBridge.onChatDeleted(chat.id) }
         appDB.deleteMessages(chat.id)
-        viewModelScope.launch(Dispatchers.IO) { MemoryBridge.onChatDeleted(chat.id) }
     }
 
     private fun deleteModel(modelId: Long) {

@@ -110,7 +110,12 @@ object Values {
         return null
     }
 
-    fun compute(kind: String, slots: Map<String, Double>, now: LocalDateTime): Map<String, String> {
+    fun compute(
+        kind: String,
+        slots: Map<String, Double>,
+        now: LocalDateTime,
+        facts: Map<String, Double> = emptyMap(),
+    ): Map<String, String> {
         val out = HashMap<String, String>()
         fun n(name: String): Double = slots[name] ?: 0.0
         when (kind) {
@@ -176,6 +181,220 @@ object Values {
                 out["km"] = fmtNum(n("km"))
                 out["per_km"] = if (n("km") != 0.0) fmtNum(n("price") / n("km")) else fmtNum(0.0)
             }
+            // Everything below reads named numbers out of the fact store. When a fact is missing the
+            // key is simply not written, the template keeps its placeholder, and the engine turns
+            // that into a clarification: a missing fact is a question, never a default of zero.
+            "left_to_target" -> {
+                val target = facts["work.target_net_per_shift"]
+                if (target != null) {
+                    val earned = n("earned")
+                    out["target"] = fmtNum(target)
+                    out["left"] = fmtNum(if (earned >= target) 0.0 else target - earned)
+                }
+            }
+            "time_left_in_shift" -> {
+                val hours = facts["work.shift_hours"]
+                if (hours != null) {
+                    val start = n("start")
+                    val end = (start + hours * 60).toInt() % (24 * 60)
+                    val left = (((end - (now.hour * 60 + now.minute)) % (24 * 60)) + 24 * 60) % (24 * 60)
+                    out["start"] = fmtTime(start.toInt())
+                    out["hours"] = fmtNum(hours)
+                    out["end"] = fmtTime(end)
+                    out["left"] = wordsMinutes(left)
+                }
+            }
+            "required_per_hour" -> {
+                val gross = facts["work.gross_per_shift"]
+                val hours = facts["work.shift_hours"]
+                if (gross != null && hours != null && hours != 0.0) {
+                    out["gross"] = fmtNum(gross)
+                    out["hours"] = fmtNum(hours)
+                    out["per_hour"] = fmtNum(gross / hours)
+                }
+            }
+            "required_per_km" -> {
+                val gross = facts["work.gross_per_shift"]
+                val km = facts["work.shift_km_allowance"]
+                if (gross != null && km != null && km != 0.0) {
+                    out["gross"] = fmtNum(gross)
+                    out["km"] = fmtNum(km)
+                    out["per_km"] = fmtNum(gross / km)
+                }
+            }
+            "gross_needed" -> {
+                val target = facts["work.target_net_per_shift"]
+                val rent = facts["work.car_rent_per_shift"]
+                val fuel = facts["work.fuel_per_shift"]
+                if (target != null && rent != null && fuel != null) {
+                    out["target"] = fmtNum(target)
+                    out["rent"] = fmtNum(rent)
+                    out["fuel"] = fmtNum(fuel)
+                    out["gross"] = fmtNum(target + rent + fuel)
+                }
+            }
+            "shift_plan" -> {
+                val gross = facts["work.gross_per_shift"]
+                val perHour = facts["work.per_hour"]
+                val perKm = facts["work.per_km"]
+                val floor = facts["work.min_price_per_km"]
+                if (gross != null && perHour != null && perKm != null && floor != null) {
+                    out["gross"] = fmtNum(gross)
+                    out["per_hour"] = fmtNum(perHour)
+                    out["per_km"] = fmtNum(perKm)
+                    out["floor"] = fmtNum(floor)
+                }
+            }
+            "day_net" -> {
+                val rent = facts["work.car_rent_per_shift"]
+                val fuel = facts["work.fuel_per_shift"]
+                if (rent != null && fuel != null) {
+                    val cost = rent + fuel
+                    out["earned"] = fmtNum(n("earned"))
+                    out["cost"] = fmtNum(cost)
+                    out["net"] = fmtNum(n("earned") - cost)
+                }
+            }
+            "day_vs_target" -> {
+                val target = facts["work.target_net_per_shift"]
+                val rent = facts["work.car_rent_per_shift"]
+                val fuel = facts["work.fuel_per_shift"]
+                if (target != null && rent != null && fuel != null) {
+                    val net = n("earned") - (rent + fuel)
+                    out["net"] = fmtNum(net)
+                    out["target"] = fmtNum(target)
+                    out["verdict"] =
+                        when {
+                            net >= target -> "جبت الهدف، تمام كده."
+                            net >= 0.8 * target -> "قريب من الهدف، فاضل شوية."
+                            else -> "لسه بعيد عن الهدف."
+                        }
+                }
+            }
+            "break_even" -> {
+                val rent = facts["work.car_rent_per_shift"]
+                val fuel = facts["work.fuel_per_shift"]
+                val hours = facts["work.shift_hours"]
+                if (rent != null && fuel != null && hours != null && hours != 0.0) {
+                    val cost = rent + fuel
+                    out["cost"] = fmtNum(cost)
+                    out["per_hour"] = fmtNum(cost / hours)
+                }
+            }
+            "left_to_cover" -> {
+                val rent = facts["work.car_rent_per_shift"]
+                val fuel = facts["work.fuel_per_shift"]
+                if (rent != null && fuel != null) {
+                    val cost = rent + fuel
+                    val earned = n("earned")
+                    out["cost"] = fmtNum(cost)
+                    out["left"] = fmtNum(if (earned >= cost) 0.0 else cost - earned)
+                }
+            }
+            "day_per_hour" -> if (n("hours") != 0.0) out["per_hour"] = fmtNum(n("earned") / n("hours"))
+            "day_per_km" -> if (n("km") != 0.0) out["per_km"] = fmtNum(n("earned") / n("km"))
+            "day_verdict" -> {
+                val target = facts["work.target_net_per_shift"]
+                val rent = facts["work.car_rent_per_shift"]
+                val fuel = facts["work.fuel_per_shift"]
+                val perHourFact = facts["work.per_hour"]
+                if (target != null && rent != null && fuel != null && perHourFact != null && n("hours") != 0.0) {
+                    val net = n("earned") - (rent + fuel)
+                    val perHour = net / n("hours")
+                    out["net"] = fmtNum(net)
+                    out["per_hour"] = fmtNum(perHour)
+                    out["verdict"] =
+                        when {
+                            perHour >= perHourFact -> "يوم كويس، فوق المطلوب."
+                            perHour >= 0.85 * perHourFact -> "يوم مقبول، قريب من المطلوب."
+                            else -> "يوم ضعيف، راجع وقت البداية."
+                        }
+                }
+            }
+            "trip_verdict" -> {
+                val floor = facts["work.min_price_per_km"]
+                if (floor != null) {
+                    val km = n("km")
+                    val price = n("price")
+                    out["km"] = fmtNum(km)
+                    out["price"] = fmtNum(price)
+                    out["floor"] = fmtNum(floor)
+                    out["basis"] = "صافي"
+                    if (km == 0.0) {
+                        out["per_km"] = fmtNum(0.0)
+                        out["verdict"] = "المسافة مش واضحة، المشوار كام كيلو؟"
+                    } else {
+                        val perKm = price / km
+                        out["per_km"] = fmtNum(perKm)
+                        out["verdict"] =
+                            when {
+                                perKm >= floor -> "خدها"
+                                perKm >= 0.85 * floor -> "على الحد — خدها بس لو الوقت ضيق"
+                                else -> "استنى أحسن"
+                            }
+                    }
+                }
+            }
+            "net_uber" -> {
+                val fee = facts["work.uber_commission_per_trip"]
+                if (fee != null) {
+                    out["price"] = fmtNum(n("price"))
+                    out["fee"] = fmtNum(fee)
+                    out["net"] = fmtNum(n("price") - fee)
+                }
+            }
+            "net_didi" -> {
+                val rate = facts["work.didi_commission"]
+                if (rate != null) {
+                    val price = n("price")
+                    val cut = price * rate / 100.0
+                    out["price"] = fmtNum(price)
+                    out["rate"] = fmtNum(rate)
+                    out["cut"] = fmtNum(cut)
+                    out["fee"] = fmtNum(n("fee"))
+                    out["net"] = fmtNum(price - cut - n("fee"))
+                }
+            }
+            "compare_platforms" -> {
+                val uberFee = facts["work.uber_commission_per_trip"]
+                val didiRate = facts["work.didi_commission"]
+                if (uberFee != null && didiRate != null) {
+                    val price = n("price")
+                    val uberNet = price - uberFee
+                    val didiNet = price - price * didiRate / 100.0 - n("fee")
+                    out["uber_net"] = fmtNum(uberNet)
+                    out["didi_net"] = fmtNum(didiNet)
+                    out["better"] = if (uberNet >= didiNet) "أوبر" else "ديدي"
+                }
+            }
+            "fuel_cost" -> {
+                val perKm = facts["work.fuel_per_km"]
+                if (perKm != null) {
+                    out["km"] = fmtNum(n("km"))
+                    out["per_km"] = fmtNum(perKm)
+                    out["fuel"] = fmtNum(n("km") * perKm)
+                }
+            }
+            "trip_profit" -> {
+                val perKm = facts["work.fuel_per_km"]
+                if (perKm != null) {
+                    val fuel = n("km") * perKm
+                    out["price"] = fmtNum(n("price"))
+                    out["fee"] = fmtNum(n("fee"))
+                    out["fuel"] = fmtNum(fuel)
+                    out["profit"] = fmtNum(n("price") - n("fee") - fuel)
+                }
+            }
+            "trips_left" -> {
+                val target = facts["work.target_net_per_shift"]
+                val avg = n("avg")
+                if (target != null && avg != 0.0) {
+                    val left = if (n("earned") >= target) 0.0 else target - n("earned")
+                    out["left"] = fmtNum(left)
+                    out["avg"] = fmtNum(avg)
+                    out["trips"] = fmtNum(kotlin.math.ceil(left / avg))
+                }
+            }
         }
         return out
     }
@@ -185,6 +404,17 @@ object Values {
             "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
             "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر",
         )
+
+    /** «٣ ساعات و٢٠ دقيقة» for a count of minutes, so a duration reads like speech. */
+    fun wordsMinutes(minutes: Int): String {
+        val h = minutes / 60
+        val m = minutes % 60
+        return when {
+            h > 0 && m > 0 -> "${fmtNum(h.toDouble())} ساعات و${fmtNum(m.toDouble())} دقيقة"
+            h > 0 -> "${fmtNum(h.toDouble())} ساعات"
+            else -> "${fmtNum(m.toDouble())} دقيقة"
+        }
+    }
 
     fun monthName(month: Int): String = MONTHS_AR.getOrElse(month - 1) { month.toString() }
 

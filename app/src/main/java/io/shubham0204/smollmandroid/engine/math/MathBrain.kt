@@ -18,6 +18,9 @@ object MathBrain {
         setOf(
             "احسب", "احسبلي", "احسبها", "كام", "يساوي", "يساوى", "الناتج", "بس", "من", "فضلك",
             "لي", "بقي", "هو", "ايه", "قد", "طلع", "وكام", "يساوي؟",
+            // operator words: normaliseOperators consumes them, so they are part of the expression
+            "أس", "اس", "زائد", "زايد", "موجب", "ناقص", "سالب", "طرح", "ضرب", "في", "على", "علي",
+            "مقسوم", "قسمة", "مضروب", "أس؟",
         )
 
     /** Rate and pay words: these belong to the domain brains, never to arithmetic. */

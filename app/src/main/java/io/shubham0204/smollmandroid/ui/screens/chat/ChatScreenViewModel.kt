@@ -933,14 +933,18 @@ class ChatScreenViewModel(
 
     private fun deleteChat(chat: Chat) {
         stopGeneration()
-        // The chat and its messages go together, children first, in one transaction.
+        // The chat and its messages go together, children first, in one transaction. Memory is told
+        // too: it holds every segment of every message in this chat, and a delete that leaves those
+        // behind means the chat is gone from the screen and still quotable in the memory.
         appDB.deleteChat(chat)
+        viewModelScope.launch(Dispatchers.IO) { MemoryBridge.onChatDeleted(chat.id) }
         switchChat(appDB.loadDefaultChat())
     }
 
     private fun deleteChatMessages(chat: Chat) {
         stopGeneration()
         appDB.deleteMessages(chat.id)
+        viewModelScope.launch(Dispatchers.IO) { MemoryBridge.onChatDeleted(chat.id) }
     }
 
     private fun deleteModel(modelId: Long) {

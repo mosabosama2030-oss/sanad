@@ -890,9 +890,14 @@ class ChatScreenViewModel(
                     val state = dialogueStates.getOrPut(chat.id) { DialogueState() }
                     sanadEngine.respond(query, state).reply
                 }
+            // ANSWER means the engine answered. ASK_SLOT only means it wants another slot filled,
+            // which is not the same as understanding the question: with a note holding the petrol
+            // price, «البنزين كام؟» came back as «المشوار كام كيلومتر؟» and the note never spoke.
+            // So a slot question only wins when memory has nothing to say.
             val engineOwns =
                 pendingBefore == null &&
-                    (engineReply.kind == ReplyKind.ANSWER || engineReply.kind == ReplyKind.ASK_SLOT)
+                    (engineReply.kind == ReplyKind.ANSWER ||
+                        (engineReply.kind == ReplyKind.ASK_SLOT && remembered == null))
             val text =
                 when {
                     engineOwns -> engineReply.text

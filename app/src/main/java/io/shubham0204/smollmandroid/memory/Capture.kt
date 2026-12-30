@@ -179,6 +179,9 @@ class Capture(
                     )
                 store.insertBonus(bonus)
                 said.add("سجلت العرض: ${Promos.line(bonus, today, ts)}")
+                if (intent.platform.isEmpty()) {
+                    asked.add("العرض ده على أنهي حساب؟ لازم أعرف عشان العداد ما يختلطش بحساب تاني.")
+                }
                 val desc = PromoConditions.describe(bonus)
                 if (desc.isNotEmpty()) said.add(desc)
             }

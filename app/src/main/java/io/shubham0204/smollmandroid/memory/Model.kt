@@ -204,6 +204,8 @@ data class Bonus(
     val id: Long = 0,
     val key: String = "",
     val platform: String = "",
+    /** Which account on that platform. A counter never mixes two accounts: that is a bonus he chases and misses. */
+    val account: String = "",
     val title: String = "",
     /** Any target he states. Nothing in the model assumes 10, or 100, or trips. */
     val targetCount: Int = 0,
@@ -216,6 +218,10 @@ data class Bonus(
     val conditions: List<String> = emptyList(),
     /** Whatever we could not read, kept word for word so it can be asked about instead of ignored. */
     val unparsed: String = "",
+    /** Time bands with their own value: «06:00-10:00=16». A bonus that changes by the hour lives here. */
+    val bands: List<String> = emptyList(),
+    /** When it was earned, so its income entry is written once and not on every later trip. */
+    val earnedAt: Long = 0,
     val valueText: String = "",
     val valueNum: Double? = null,
     val valueMin: Double? = null,
@@ -234,6 +240,22 @@ data class Bonus(
         const val STATUS_MISSED = "missed"
     }
 }
+
+/**
+ * Money that landed. A bonus that is earned becomes one of these, and the day's total is the sum of
+ * them — the counter that earned it stays scoped to its own account.
+ */
+@Serializable
+data class IncomeEntry(
+    val id: Long = 0,
+    val day: String = "",
+    val source: String = "",
+    val amount: Double = 0.0,
+    val unit: String = "EGP",
+    val bonusKey: String = "",
+    val note: String = "",
+    val at: Long = 0,
+)
 
 /** One trip offered against a promo: counted or skipped, with the reason, so a wrong rule is visible. */
 @Serializable

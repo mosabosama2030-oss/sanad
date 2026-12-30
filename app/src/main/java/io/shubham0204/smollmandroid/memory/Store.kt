@@ -53,6 +53,8 @@ interface MemoryStore {
     fun bonus(key: String): Bonus?
     fun insertPromoTrip(t: PromoTrip): Long
     fun promoTrips(bonusKey: String): List<PromoTrip>
+    fun insertIncome(e: IncomeEntry): Long
+    fun incomesOfDay(day: String): List<IncomeEntry>
 
     // entities -------------------------------------------------------------------------------
     fun insertEntity(e: Entity): Long

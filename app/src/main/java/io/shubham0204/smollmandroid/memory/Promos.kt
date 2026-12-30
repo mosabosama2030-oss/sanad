@@ -65,6 +65,14 @@ object Promos {
     // tx-inherited: countTrip() opens the transaction and calls this
     private fun countTripIn(store: MemoryStore, bonusKey: String, trip: Trip, now: Long, today: LocalDate): Verdict {
         val b = store.bonus(bonusKey) ?: return Verdict(false, "مفيش عرض بالرقم ده")
+        // A promo belongs to one account on one platform. A trip from somewhere else never counts
+        // towards it, or he would chase a target that is further away than it looks.
+        if (b.platform.isNotEmpty() && trip.platform.isNotEmpty() && !b.platform.equals(trip.platform, ignoreCase = true)) {
+            store.insertPromoTrip(
+                PromoTrip(bonusKey = bonusKey, at = now, counted = false, reason = "منصة تانية (${trip.platform})", platform = trip.platform, price = trip.price, km = trip.km),
+            )
+            return Verdict(false, "منصة تانية (${trip.platform})")
+        }
         fun record(counted: Boolean, reason: String): Verdict {
             store.insertPromoTrip(
                 PromoTrip(bonusKey = bonusKey, at = now, counted = counted, reason = reason, platform = trip.platform, price = trip.price, km = trip.km),
@@ -103,6 +111,27 @@ object Promos {
         }
         val updated = b.copy(progressCount = b.progressCount + 1, updatedAt = now)
         store.updateBonus(updated)
+        // Earned: the money joins the day's total once. The counter above stays on its own account.
+        if (updated.targetCount > 0 && updated.progressCount >= updated.targetCount && updated.earnedAt == 0L) {
+            val value = updated.valueNum
+            if (value != null) {
+                store.insertIncome(
+                    IncomeEntry(
+                        day = Days.iso(today),
+                        source = updated.platform.ifEmpty { "عرض" },
+                        amount = value,
+                        unit = updated.unit,
+                        bonusKey = updated.key,
+                        note = if (updated.account.isEmpty()) "بونص اتكسب" else "بونص اتكسب — ${updated.account}",
+                        at = now,
+                    ),
+                )
+                store.updateBonus(updated.copy(earnedAt = now))
+            } else {
+                store.updateBonus(updated.copy(earnedAt = now))
+                return Verdict(true, "اتحسب", "العرض خلص — قيمته كام بالظبط عشان أحطها في إجمالي اليوم؟")
+            }
+        }
         return record(true, "اتحسب")
     }
 
@@ -123,10 +152,14 @@ object Promos {
             else -> {
                 val tail = if (s.atRisk) " والعرض بينتهي قريب، باقي ${Text.arabic(s.remaining.toString())} بس." else ""
                 val unit = if (b.unitLabel.isEmpty()) "" else " " + b.unitLabel
-                "${s.platform.ifEmpty { "العرض" }}: ${Text.arabic(s.done.toString())} من ${Text.arabic(s.target.toString())}$unit — باقي ${Text.arabic(s.remaining.toString())}، ومكسبهم ${s.gainIfFinished}.$tail"
+                val who = if (b.account.isEmpty()) s.platform.ifEmpty { "العرض" } else "${s.platform} — ${b.account}"
+                "$who: ${Text.arabic(s.done.toString())} من ${Text.arabic(s.target.toString())}$unit — باقي ${Text.arabic(s.remaining.toString())}، ومكسبهم ${s.gainIfFinished}.$tail"
             }
         }
     }
+
+    /** The day's income: every earned bonus from every account and platform, added up. */
+    fun dayTotal(store: MemoryStore, day: String): Double = store.incomesOfDay(day).sumOf { it.amount }
 
     fun defaults(): List<Bonus> =
         listOf(
@@ -154,4 +187,36 @@ object Promos {
     const val DAY_MS = 24L * 60 * 60 * 1000
 
     private fun fmt(v: Double): String = if (v == Math.floor(v) && !v.isInfinite()) v.toLong().toString() else v.toString()
+}
+
+/**
+ * A bonus that changes by the hour.
+ *
+ * The value of a trip depends on which band it falls in, so the advisor cannot value the bonus until
+ * it knows the hour. When the band boundary falls inside the trip, the honest answer is to say so
+ * rather than pick one.
+ */
+object BonusBands {
+
+    data class Band(val fromHour: Int, val toHour: Int, val value: String)
+
+    fun parse(b: Bonus): List<Band> =
+        b.bands.mapNotNull { token ->
+            val m = Regex("(\\d{1,2}):\\d{2}-(\\d{1,2}):\\d{2}=(\\S+)").matchEntire(token) ?: return@mapNotNull null
+            Band(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3])
+        }
+
+    fun valueAt(b: Bonus, hour: Int): String? = parse(b).firstOrNull { hour >= it.fromHour && hour < it.toHour }?.value
+
+    /** 6:55 to 7:10 with a boundary at 7 is two bands, and pretending otherwise is a guess. */
+    fun crossesBoundary(b: Bonus, startHour: Int, endHour: Int): Boolean {
+        if (endHour <= startHour) return false
+        return parse(b).any { it.fromHour in (startHour + 1)..endHour }
+    }
+
+    fun describe(b: Bonus): String {
+        val bands = parse(b)
+        if (bands.isEmpty()) return ""
+        return "البونص بالشرايح: " + bands.joinToString("، ") { "${it.fromHour}:00–${it.toHour}:00 = ${it.value}" }
+    }
 }

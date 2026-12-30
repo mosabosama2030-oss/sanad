@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "kind": "reference-rules",
+  "language": "ar-eg",
+  "note": "الضمير بيرجع على حاجة اتقالت. القاعدة الأساسية: الضمير بيتحل لو فيه مرشح واحد بس بعد فلترة النوع والعدد؛ اتنين مرشحين = سؤال، مش تخمين.",
+  "pronouns": [
+    {"id": "p_huwa", "surface": ["هو", "هوا"], "gender": "m", "number": "s", "role": "subject", "example": "هو كام؟"},
+    {"id": "p_hiya", "surface": ["هي", "هيا"], "gender": "f", "number": "s", "role": "subject", "example": "هي كام ساعة؟"},
+    {"id": "p_huma", "surface": ["هما", "هم"], "gender": "any", "number": "p", "role": "subject", "example": "هما كام؟"},
+    {"id": "p_da", "surface": ["ده", "دة", "دا"], "gender": "m", "number": "s", "role": "subject", "example": "ده كام؟"},
+    {"id": "p_di", "surface": ["دي", "ديه"], "gender": "f", "number": "s", "role": "subject", "example": "دي كام؟"},
+    {"id": "p_dol", "surface": ["دول"], "gender": "any", "number": "p", "role": "subject", "example": "دول كام؟"},
+    {"id": "p_kida", "surface": ["كده", "كدا"], "gender": "any", "number": "any", "role": "manner", "example": "مش فاهم كده"},
+    {"id": "p_illi_fat", "surface": ["اللي فات", "اللي فاتت", "اللي قبل كده", "اللي قلته", "اللي قلتيه", "اللي قولته"], "gender": "any", "number": "any", "role": "turn", "example": "اللي قلته ده صح؟"},
+    {"id": "p_suffix_ha", "surface": ["ـها", "ـه", "ـهم"], "gender": "any", "number": "any", "role": "object", "example": "حطها في الشيفت"}
+  ],
+  "resolution": {
+    "candidate_sources": [
+      {"source": "state.entities[last]", "weight": 3, "note": "آخر حاجة اتذكرت في كلامه"},
+      {"source": "state.last_answer_subject", "weight": 2, "note": "موضوع آخر إجابة"},
+      {"source": "state.last_topic", "weight": 1, "note": "الموضوع الحالي"}
+    ],
+    "rules": [
+      {"id": "r_subject_vs_object", "when": "pronoun.role == subject", "then": "prefer last_answer_subject over the user's last noun", "why": "«ده كام؟» بيسأل عن حاجة الإجابة، مش عن كلمة في سؤاله"},
+      {"id": "r_object_pronoun", "when": "pronoun.role == object (suffix ـه/ـها)", "then": "prefer the user's last noun", "why": "«حطها في الشيفت»: اللي بيحطها هو اللي هو قاله"},
+      {"id": "r_gender_filter", "when": "pronoun.gender != any", "then": "drop candidates whose gender differs", "why": "«هي» مش بترجع على «الشيفت»"},
+      {"id": "r_one_left", "when": "exactly one candidate after filtering", "then": "RESOLVE"},
+      {"id": "r_two_left", "when": "two or more candidates after filtering", "then": "ASK with both names", "ask": "تقصد {a} ولا {b}؟"},
+      {"id": "r_none_left", "when": "no candidate", "then": "ASK", "ask": "تقصد إيه؟ مفيش حاجة قبل كده."},
+      {"id": "r_stale", "when": "candidate.turn < state.turn - 3", "then": "ASK", "ask": "لسه بتكلمني عن {candidate}؟"}
+    ],
+    "gender_lexicon": {
+      "m": ["شيفت", "حساب", "يوم", "شهر", "أسبوع", "مشوار", "طريق", "بنزين", "تارجت", "رقم", "موعد", "ملف", "برنامج", "صوت", "رد", "سؤال", "وكيل", "عقل", "بنك", "كارت"],
+      "f": ["ساعة", "فلوس", "أجرة", "نسبة", "عربية", "محادثة", "رسالة", "طبقة", "كلمة", "جملة", "إجابة", "دقيقة", "ورقة", "حسبة"],
+      "p": ["ساعات", "أيام", "أسابيع", "شهور", "فلوس", "مشاوير", "ردود", "صيغ", "طبقات", "كلمات"]
+    }
+  },
+  "examples": [
+    {"turns": ["الشيفت بتاعي 8 ساعات", "هو كام بالساعة؟"], "expect": "resolve هو -> الشيفت (m, one candidate)", "reply": "same intent with hours slot"},
+    {"turns": ["الشيفت 8 ساعات والأجرة 50", "هي كام؟"], "expect": "resolve هي -> الأجرة (f filter drops الشيفت)", "reply": "same intent on the rate"},
+    {"turns": ["الشيفت 8 ساعات والأجرة 50", "ده كام؟"], "expect": "ASK: two candidates", "reply": "تقصد الشيفت ولا الأجرة؟"}
+  ]
+}

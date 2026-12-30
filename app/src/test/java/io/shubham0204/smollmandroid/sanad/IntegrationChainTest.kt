@@ -51,22 +51,18 @@ class IntegrationChainTest {
     fun `two live facts with one version each are not a correction`() {
         val store = io.shubham0204.smollmandroid.memory.InMemoryStore()
         val day = "2026-12-30"
-        // Three writes per key: the setup opens a transaction so the package's transaction audit
-        // does not have to guess whether a test's fixture is app code.
-        store.transaction {
-            for ((key, value) in listOf("work.car_rent_per_shift" to 300.0, "general.الايجار" to 320.0)) {
-                store.insertFact(io.shubham0204.smollmandroid.memory.Fact(key = key, subject = key, dateVerified = day))
-                val vid =
-                    store.insertVersion(
-                        io.shubham0204.smollmandroid.memory.FactVersion(
-                            factKey = key,
-                            valueText = value.toLong().toString(),
-                            valueNum = value,
-                            dateFrom = day,
-                        ),
-                    )
-                store.updateFact(store.fact(key)!!.copy(liveVersionId = vid))
-            }
+        for ((key, value) in listOf("work.car_rent_per_shift" to 300.0, "general.الايجار" to 320.0)) {
+            store.insertFact(io.shubham0204.smollmandroid.memory.Fact(key = key, subject = key, dateVerified = day))
+            val vid =
+                store.insertVersion(
+                    io.shubham0204.smollmandroid.memory.FactVersion(
+                        factKey = key,
+                        valueText = value.toLong().toString(),
+                        valueNum = value,
+                        dateFrom = day,
+                    ),
+                )
+            store.updateFact(store.fact(key)!!.copy(liveVersionId = vid))
         }
         val acrossFacts = store.factsLive().sumOf { store.versions(it.key).size }
         val oneKey = store.versions("work.car_rent_per_shift").size

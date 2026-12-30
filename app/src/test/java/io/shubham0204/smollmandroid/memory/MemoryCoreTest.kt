@@ -55,6 +55,75 @@ class MemoryCoreTest {
 
     // ---- notes and facts ------------------------------------------------------------------
     @Test
+    fun `a category word never becomes a fact of its own`() {
+        val f = fixture()
+        val r = f.mem.onUserMessage(1, 1, "m1", "الإيجار ٣٢٠ جنيه", ts(day))
+        assertTrue(r.facts.isEmpty())
+        assertTrue(r.asked.isNotEmpty())
+        assertTrue(f.store.factsLive().none { it.key.contains("ايجار") })
+        assertEquals(500.0, f.store.liveVersion("work.car_rent_per_shift")?.valueNum)
+        assertEquals(800.0, f.store.liveVersion("work.car_rent_per_day")?.valueNum)
+    }
+
+    @Test
+    fun `two rents and no word to tell them apart is a question, not a guess`() {
+        val f = fixture()
+        val r = f.mem.onUserMessage(1, 1, "m1", "إيجار العربية ٦٠٠ جنيه", ts(day))
+        assertTrue(r.facts.isEmpty())
+        assertNull(r.contradiction)
+        assertTrue(r.asked.first().contains("الشيفت") && r.asked.first().contains("كامل"))
+        assertEquals(500.0, f.store.liveVersion("work.car_rent_per_shift")?.valueNum)
+        assertEquals(800.0, f.store.liveVersion("work.car_rent_per_day")?.valueNum)
+    }
+
+    @Test
+    fun `the word that tells two rents apart decides which one he means`() {
+        val f = fixture()
+        val r = f.mem.onUserMessage(1, 1, "m1", "إيجار العربية ٨٥٠ جنيه لليوم كامل", ts(day))
+        assertEquals("work.car_rent_per_day", r.contradiction?.factKey)
+        assertNotNull(f.mem.applyAnswer(1, "الجديد"))
+        assertEquals(850.0, f.store.liveVersion("work.car_rent_per_day")?.valueNum)
+        assertEquals(500.0, f.store.liveVersion("work.car_rent_per_shift")?.valueNum)
+    }
+
+    @Test
+    fun `the question names the subject it saw and ayes binds that note`() {
+        val f = fixture()
+        val r = f.mem.onUserMessage(1, 1, "m1", "الورشة الكبيرة قالت الصيانة ٤٥٠ جنيه النهاردة", ts(day))
+        assertTrue(r.facts.isEmpty())
+        val asked = r.asked.first()
+        assertTrue(asked.contains("الصيانه"))
+        assertTrue(asked.contains("أيوه"))
+        val answer = f.mem.onUserMessage(1, 2, "m2", "أيوه", ts(day, 11))
+        assertTrue(answer.facts.isNotEmpty())
+        val fact = f.store.factsLive().firstOrNull { it.key.endsWith(".الصيانه") }
+        assertNotNull(fact)
+        assertEquals(450.0, f.store.liveVersion(fact!!.key)?.valueNum)
+    }
+
+    @Test
+    fun `ayes after something else binds nothing`() {
+        val f = fixture()
+        f.mem.onUserMessage(1, 1, "m1", "الورشة الكبيرة قالت الصيانة ٤٥٠ جنيه النهاردة", ts(day))
+        f.mem.onUserMessage(1, 2, "m2", "الغسيل بقى ٥٠ جنيه", ts(day, 11))
+        val r = f.mem.onUserMessage(1, 3, "m3", "أيوه", ts(day, 12))
+        assertTrue(r.facts.isEmpty())
+        assertTrue(f.store.factsLive().none { it.key.endsWith(".الصيانه") })
+    }
+
+    @Test
+    fun `ayes twice does not write the fact twice`() {
+        val f = fixture()
+        f.mem.onUserMessage(1, 1, "m1", "الورشة الكبيرة قالت الصيانة ٤٥٠ جنيه النهاردة", ts(day))
+        f.mem.onUserMessage(1, 2, "m2", "أيوه", ts(day, 11))
+        val key = f.store.factsLive().firstOrNull { it.key.endsWith(".الصيانه") }?.key
+        assertNotNull(key)
+        assertEquals(1, f.store.versions(key!!).size)
+        f.mem.onUserMessage(1, 3, "m3", "أيوه", ts(day, 12))
+        assertEquals(1, f.store.versions(key).size)
+    }
+
+    @Test
     fun `a number with no subject is a note and a question, not a fact`() {
         val f = fixture()
         val r = f.mem.onUserMessage(1, 1, "m1", "بقى ٤٥٠", ts(day))

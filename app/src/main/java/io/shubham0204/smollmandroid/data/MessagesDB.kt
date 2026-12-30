@@ -94,6 +94,9 @@ interface ChatMessageDao {
     @Query("DELETE FROM ChatMessage WHERE chatId IN (SELECT id FROM Chat WHERE folderId = :folderId)")
     suspend fun deleteMessagesInFolder(folderId: Long)
 
+    /** Read before deleting: memory is keyed by the uid, and after the delete there is nothing to ask. */
+    @Query("SELECT uid FROM ChatMessage WHERE id = :id") suspend fun uidOf(id: Long): String?
+
     @Query("DELETE FROM ChatMessage WHERE id = :messageId")
     suspend fun deleteMessage(messageId: Long)
 }

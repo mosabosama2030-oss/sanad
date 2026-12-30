@@ -321,6 +321,9 @@ class AppDB(private val context: Context, private val sharedPrefStore: SharedPre
     fun addUserMessage(chatId: Long, message: String): ChatMessage =
         runBlocking(Dispatchers.IO) { insertMessage(chatId, message, isUserMessage = true) }
 
+    fun messageUid(messageId: Long): String? =
+        runBlocking(Dispatchers.IO) { db.chatMessagesDao().uidOf(messageId) }
+
     fun addAssistantMessage(chatId: Long, message: String): ChatMessage =
         runBlocking(Dispatchers.IO) { insertMessage(chatId, message, isUserMessage = false) }
 

@@ -43,6 +43,11 @@ jobs:
         run: |
           if [ -f room_lint.py ]; then
             python3 room_lint.py .
+            if [ -f tx_inherited_audit.py ]; then
+              python3 tx_inherited_audit.py .
+            else
+              echo "tx_inherited_audit.py is not on this tree yet - skipping, not failing"
+            fi
           else
             echo "room_lint.py is not on this tree yet - skipping, not failing"
           fi

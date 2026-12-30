@@ -360,10 +360,9 @@ fun main(args: Array<String>) {
         val oldFee = f.store.fact("work.didi_per_trip_fee")
         bonus != null && bonus.liveVersionId != null && oldFee == null
     }
-    check("his unconfirmed time bands stay an assumption that asks") {
+    check("the old time-band assumption is gone now that he answered") {
         val f = Fx(day)
-        val q = f.mem.facts().assumption("البونص بيفرق مع الوقت؟")
-        q != null && q.contains("مش متأكد")
+        f.mem.facts().assumption("البونص بيفرق مع الوقت؟") == null && f.store.fact("work.didi_bonus_bands") != null
     }
 
     // ---------------------------------------------------------------- long text
@@ -587,6 +586,81 @@ fun main(args: Array<String>) {
         val violations = TransactionAudit.scan(java.io.File("src"))
         if (violations.isNotEmpty()) violations.forEach { println("      violation: ${it.file} ${it.function} writes=${it.writes} loops=${it.loops}") }
         violations.isEmpty()
+    }
+
+    // ---------------------------------------------------------------- his rent answer
+    check("rent is 500 a shift and 800 a full day, both stated today") {
+        val f = Fx(day)
+        val shift = f.mem.facts().fact("إيجار العربية في الشيفت")
+        val full = f.mem.facts().fact("إيجار العربية لليوم كامل")
+        shift != null && shift.numeric && shift.value.startsWith("500") && shift.dateVerified == "2026-12-30" &&
+            full != null && full.numeric && full.value.startsWith("800")
+    }
+    check("the old 320 a day is kept as a superseded version, not deleted and not used") {
+        val f = Fx(day)
+        val h = f.mem.facts().history("إيجار العربية لليوم كامل")
+        val live = f.mem.facts().fact("إيجار العربية لليوم كامل")
+        h.any { it.value == "320" && it.dateTo != null } && live != null && live.value.startsWith("800")
+    }
+    check("the DiDi bonus is recorded as varying by the hour of the offer") {
+        val f = Fx(day)
+        val v = f.store.liveVersion("work.didi_bonus_bands")
+        v != null && v.valueText.contains("ساعات اليوم") && f.store.fact("work.didi_bonus_windows") == null
+    }
+    check("a trip that crosses a band boundary is flagged instead of valued") {
+        val f = Fx(day)
+        val b = Bonus(key = "didi.bands", platform = "DiDi", targetCount = 0, valueMin = 8.0, valueMax = 16.0, unit = "EGP",
+            bands = listOf("06:00-07:00=16", "07:00-10:00=12"))
+        BonusBands.valueAt(b, 6) == "16" && BonusBands.valueAt(b, 8) == "12" && BonusBands.crossesBoundary(b, 6, 7)
+    }
+
+    // ---------------------------------------------------------------- per-account promos
+    check("the Uber bonus scope is stated now: per account, per platform, never pooled") {
+        val f = Fx(day)
+        val v = f.store.liveVersion("work.uber_bonus_scope")
+        val fact = f.store.fact("work.uber_bonus_scope")
+        v != null && fact?.kind == Fact.KIND_STATED && v.valueText.contains("لكل حساب") && f.mem.facts().assumption("بونص Uber على إيه؟") == null
+    }
+    check("a trip from another platform never counts towards this promo") {
+        val f = Fx(day)
+        val v = Promos.countTrip(f.store, "uber.100_10", Promos.Trip(platform = "DiDi", price = 40.0), ts(day, 10), day)
+        !v.counted && f.store.bonus("uber.100_10")!!.progressCount == 0 && f.store.promoTrips("uber.100_10").single().reason.contains("منصة")
+    }
+    check("two accounts on one platform keep separate counters") {
+        val f = Fx(day)
+        f.store.insertBonus(Bonus(key = "uber.a", platform = "Uber", account = "حساب أ", targetCount = 10, valueNum = 100.0))
+        f.store.insertBonus(Bonus(key = "uber.b", platform = "Uber", account = "حساب ب", targetCount = 10, valueNum = 100.0))
+        Promos.countTrip(f.store, "uber.a", Promos.Trip(platform = "Uber", price = 40.0), ts(day, 10), day)
+        f.store.bonus("uber.a")!!.progressCount == 1 && f.store.bonus("uber.b")!!.progressCount == 0
+    }
+    check("a promo he did not put on a platform asks which account it belongs to") {
+        val f = Fx(day)
+        val r = f.say("فيه عرض ١٢ رحلة بـ٩٥ جنيه")
+        r.asked.any { it.contains("أنهي حساب") }
+    }
+    check("the line names the account when the promo has one") {
+        val f = Fx(day)
+        val b = Bonus(key = "uber.a", platform = "Uber", account = "حساب أ", targetCount = 10, valueNum = 100.0, progressCount = 7)
+        Promos.line(b, day).contains("حساب أ")
+    }
+
+    check("an earned bonus lands in the day total, once, and its counter stays scoped") {
+        val f = Fx(day)
+        f.store.insertBonus(Bonus(key = "u.a", platform = "Uber", account = "أ", targetCount = 2, valueNum = 100.0))
+        f.store.insertBonus(Bonus(key = "u.b", platform = "Uber", account = "ب", targetCount = 2, valueNum = 100.0))
+        repeat(2) { Promos.countTrip(f.store, "u.a", Promos.Trip(platform = "Uber", price = 30.0), ts(day, 10), day) }
+        Promos.countTrip(f.store, "u.a", Promos.Trip(platform = "Uber", price = 30.0), ts(day, 11), day)
+        val total = Promos.dayTotal(f.store, Days.iso(day))
+        total == 100.0 && f.store.incomesOfDay(Days.iso(day)).size == 1 &&
+            f.store.bonus("u.a")!!.progressCount == 3 && f.store.bonus("u.b")!!.progressCount == 0
+    }
+    check("two accounts' bonuses add up in the day total while their counters stay apart") {
+        val f = Fx(day)
+        f.store.insertBonus(Bonus(key = "u.a", platform = "Uber", account = "أ", targetCount = 1, valueNum = 100.0))
+        f.store.insertBonus(Bonus(key = "d.a", platform = "DiDi", account = "أ", targetCount = 1, valueNum = 40.0))
+        Promos.countTrip(f.store, "u.a", Promos.Trip(platform = "Uber", price = 30.0), ts(day, 10), day)
+        Promos.countTrip(f.store, "d.a", Promos.Trip(platform = "DiDi", price = 30.0), ts(day, 11), day)
+        Promos.dayTotal(f.store, Days.iso(day)) == 140.0 && f.store.bonus("u.a")!!.progressCount == 1 && f.store.bonus("d.a")!!.progressCount == 1
     }
 
     println()

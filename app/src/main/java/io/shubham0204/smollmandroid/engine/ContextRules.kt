@@ -71,6 +71,8 @@ data class CtxState(
     var prevWasFragment: Boolean = false,
     var prevWasQuestion: Boolean = false,
     var lastMessageAtMs: Long = 0L,
+    /** The previous message as it was typed, so the next turn can tell whether it was a fragment. */
+    var lastText: String? = null,
     /**
      * Facts the engine already established elsewhere (how many slots match, whether a compute is
      * in the last render). They win over what this class can see from the text alone.
@@ -119,6 +121,18 @@ class ContextRules private constructor(
     /** Rule ids in file order, for measuring which rule a vector lands on. */
     fun ruleIds(): List<String> = rules.map { it.id }
 
+    /** True when the message is a piece of one idea rather than a complete question. */
+    fun looksFragment(text: String): Boolean {
+        val norm = ArabicText.normalise(text)
+        return shapeOf(norm, ArabicText.tokens(norm), CtxState()) in FRAGMENT_SHAPES
+    }
+
+    /** True when the message asks something, whatever else it carries. */
+    fun looksQuestion(text: String): Boolean {
+        val norm = ArabicText.normalise(text)
+        return hasQuestionWord(ArabicText.tokens(norm), norm)
+    }
+
     /** The shape this class reads for a message, for measuring a vector that disagrees. */
     fun debugShape(text: String, st: CtxState = CtxState()): String? {
         val norm = ArabicText.normalise(text)
@@ -139,6 +153,11 @@ class ContextRules private constructor(
                 // turn («لأ، مش كده»، «تمام»، «سيبك من ده») is a marker; the same word inside a
                 // sentence is just a word.
                 if (m.cls in TURN_INITIAL && !norm.startsWith(n)) continue
+                // A follow-up word only carries the turn when there is almost nothing else in it:
+                // «امتى؟» continues the last answer, «الشيفت بتاعي هيخلص امتى؟» is a question of its
+                // own that happens to contain the same word. Corrections and demonstratives are
+                // exempt: «لأ أنا بدأت 3» is a correction precisely because it carries the new value.
+                if (m.cls in MARKER_ONLY_WHEN_BARE && contentBeyond(norm, n) > 1) continue
                 if (n.length > bestLen) {
                     best = m
                     bestLen = n.length
@@ -147,6 +166,14 @@ class ContextRules private constructor(
         }
         return best?.cls
     }
+
+    /** How many tokens are left once the marker itself, the fillers and the question words are gone. */
+    private fun contentBeyond(norm: String, marker: String): Int =
+        ArabicText.tokens(norm).count { t ->
+            t !in marker && t !in ArabicText.QUESTION &&
+                t !in FILLER_WORDS && t !in ArabicText.STOP && t.dropWhile { it == 'و' } !in ArabicText.QUESTION &&
+                t.dropWhile { it == 'و' } !in fragmentLexicon && t.dropWhile { it == 'و' } !in markerWords
+        }
 
     private fun containsPhrase(hay: String, needle: String): Boolean {
         val padded = " $hay "
@@ -364,6 +391,10 @@ class ContextRules private constructor(
         private val FRAGMENT_SHAPES = setOf(
             "fragment_noun", "fragment_value", "bare_number", "bare_duration",
             "bare_money", "bare_day", "bare_distance", "bare_cost_item", "value",
+        )
+        private val MARKER_ONLY_WHEN_BARE = setOf(
+            "additive", "time", "reason", "detail", "same_again", "return",
+            "topic_change", "clarify", "filler", "ack", "confirm", "softener", "question_tag",
         )
         private val TURN_INITIAL = setOf("correct", "confirm", "clarify", "topic_change", "return", "ack", "softener")
         private val DEMONSTRATIVES = setOf("ده", "دي", "دة", "دا", "ديه", "دول")

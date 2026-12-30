@@ -157,6 +157,7 @@ fun main(args: Array<String>) {
         println("RENDER " + pst.lastRender)
         println("COMPUTE " + io.shubham0204.smollmandroid.engine.Values.compute("shift_end", mapOf("start" to 840.0, "hours" to 8.0), java.time.LocalDateTime.now(), emptyMap()))
         val a5 = e.respond("لأ، أنا بدأت 3", st)
+        println("SMOKE5TRACE " + a5.trace.filter { it.name == "assume" }.map { it.detail })
         println("SMOKE5 ${a5.reply.kind} ${a5.reply.intentId} ${a5.trace.filter { it.name == "context" }.map { it.detail }} :: ${a5.reply.text.take(70)}")
     }
 

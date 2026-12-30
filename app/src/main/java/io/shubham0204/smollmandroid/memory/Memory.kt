@@ -70,7 +70,7 @@ class Memory(
     fun onMessageDeleted(messageUid: String): Int = capture.onMessageDeleted(messageUid)
 
     /** The whole conversation is gone, so everything said in it goes too. */
-    fun onChatDeleted(chatId: Long, pageSize: Int = Capture.DELETE_PAGE): Int = capture.onChatDeleted(chatId, pageSize)
+    fun onChatDeleted(chatId: Long, pageStep: Int = Deletion.PAGE_STEP): Int = capture.onChatDeleted(chatId, pageStep)
 
     /** Null means: nothing in memory answers this, let the model or the engine answer. */
     fun handle(chatId: Long, question: String): MemoryAnswer? {

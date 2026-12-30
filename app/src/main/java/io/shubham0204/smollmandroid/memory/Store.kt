@@ -30,8 +30,12 @@ interface MemoryStore {
     fun segmentsWithTag(tag: String, limit: Int = 200): List<Segment>
     fun tagsOf(segmentId: Long): List<String>
     fun segmentsOfMessage(messageUid: String): List<Segment>
-    /** Every segment that came from one chat, so deleting the chat can delete what it said. */
-    fun segmentsOfChat(chatId: Long, limit: Int = 20000): List<Segment>
+    /**
+     * Every segment that came from one chat, so deleting the chat can delete what it said.
+     * No limit: a cap here would be a silent partial delete, and the rows past it would stay with
+     * nothing left to find them. Paging, where needed, happens in Deletion over a timestamp cursor.
+     */
+    fun segmentsOfChat(chatId: Long): List<Segment>
     fun segmentCount(): Int
     fun deleteSegments(ids: List<Long>)
 
@@ -57,7 +61,8 @@ interface MemoryStore {
     fun promoTrips(bonusKey: String): List<PromoTrip>
     fun insertIncome(e: IncomeEntry): Long
     fun incomesOfDay(day: String): List<IncomeEntry>
-    fun allIncomes(limit: Int = 20000): List<IncomeEntry>
+    /** Every income row: a backup that stops at a cap is a backup that loses money. */
+    fun allIncomes(): List<IncomeEntry>
 
     // entities -------------------------------------------------------------------------------
     fun insertEntity(e: MemoryEntity): Long

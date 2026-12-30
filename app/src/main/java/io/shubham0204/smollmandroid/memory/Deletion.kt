@@ -9,6 +9,9 @@ import io.shubham0204.smollmandroid.memory.Segment
  */
 object Deletion {
 
+    /** Rows fetched per round while walking a destructive path. A step, never a cap. */
+    const val PAGE_STEP = 5000
+
     fun removeSegments(store: MemoryStore, ids: List<Long>): Int = store.transaction {
         if (ids.isEmpty()) return@transaction 0
         for (id in ids) {
@@ -30,8 +33,8 @@ object Deletion {
         removeSegments(store, ids)
     }
 
-    fun removeTopic(store: MemoryStore, topic: String, pageSize: Int = 5000): Int = store.transaction {
-        removeSegments(store, allIds(store, pageSize, chatId = -1) { it.topic == topic })
+    fun removeTopic(store: MemoryStore, topic: String, pageStep: Int = PAGE_STEP): Int = store.transaction {
+        removeSegments(store, allIds(store, pageStep, chatId = -1) { it.topic == topic })
     }
 
     /**
@@ -42,15 +45,20 @@ object Deletion {
      * past the limit are still there, and nothing says so. The cursor is the timestamp, and ids are
      * deduplicated, so a run of segments sharing one timestamp cannot loop forever.
      */
-    fun allIdsOfChat(store: MemoryStore, chatId: Long, pageSize: Int = 5000): List<Long> =
-        allIds(store, pageSize, chatId) { true }
+    fun allIdsOfChat(store: MemoryStore, chatId: Long, pageStep: Int = PAGE_STEP): List<Long> =
+        allIds(store, pageStep, chatId) { true }
 
-    private fun allIds(store: MemoryStore, pageSize: Int, chatId: Long, keep: (Segment) -> Boolean): List<Long> {
+    /**
+     * pageStep is how many rows are fetched per round, not a cap on what is deleted: the loop runs
+     * until a round brings nothing new. The parameter exists so a test can use a small step and
+     * exercise the paging rather than trust it.
+     */
+    private fun allIds(store: MemoryStore, pageStep: Int, chatId: Long, keep: (Segment) -> Boolean): List<Long> {
         val ids = ArrayList<Long>()
         val seen = HashSet<Long>()
         var from = 0L
         while (true) {
-            val page = store.segmentsBetween(from, Long.MAX_VALUE, pageSize, chatId)
+            val page = store.segmentsBetween(from, Long.MAX_VALUE, pageStep, chatId)
             if (page.isEmpty()) break
             var fresh = 0
             for (s in page) {
@@ -61,7 +69,7 @@ object Deletion {
             }
             if (fresh == 0) break
             from = page.last().ts
-            if (page.size < pageSize) break
+            if (page.size < pageStep) break
         }
         return ids
     }

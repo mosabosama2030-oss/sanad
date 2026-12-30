@@ -71,7 +71,7 @@ class EntityPack : Pack {
         val s = Text.normalise(subject)
         val tokens = Text.words(s).toSet()
         val bare = tokens.map { Text.stripPrefix(it) }.toSet()
-        var best: io.shubham0204.smollmandroid.memory.Entity? = null
+        var best: io.shubham0204.smollmandroid.memory.MemoryEntity? = null
         for (e in store.entities()) {
             val forms = listOf(e.name) + e.aliasList()
             for (f in forms) {

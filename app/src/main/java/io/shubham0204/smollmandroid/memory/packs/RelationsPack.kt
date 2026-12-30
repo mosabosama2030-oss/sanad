@@ -8,7 +8,7 @@ import io.shubham0204.smollmandroid.memory.Segment
 import io.shubham0204.smollmandroid.memory.Text
 
 /**
- * Entity to entity, built from co-occurrence in the same segment.
+ * MemoryEntity to entity, built from co-occurrence in the same segment.
  *
  * A chance mention does not make a relation: it is recorded with weight 1 and only reported once
  * it has happened twice. Every reported relation carries the segment that created it, so the

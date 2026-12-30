@@ -44,6 +44,10 @@ import io.shubham0204.smollmandroid.data.SystemPromptsStore
 import io.shubham0204.smollmandroid.data.Task
 import io.shubham0204.smollmandroid.llm.ModelsRepository
 import io.shubham0204.smollmandroid.llm.SmolLMManager
+import io.shubham0204.smollmandroid.data.DEFAULT_ENGINE_MODE
+import io.shubham0204.smollmandroid.data.KEY_ENGINE_MODE
+import io.shubham0204.smollmandroid.engine.DialogueState
+import io.shubham0204.smollmandroid.engine.SanadEngine
 import io.shubham0204.smollmandroid.llm.speech2text.AudioTranscriptionService
 import io.shubham0204.smollmandroid.services.ImportExportChatService
 import io.shubham0204.smollmandroid.ui.components.createAlertDialog
@@ -177,6 +181,8 @@ data class ChatScreenUIState(
     val globalChatSettings: GlobalChatSettings = GlobalChatSettings(),
     val benchmarkResult: String? = null,
     val audioTranscriptionUIState: AudioTranscriptionUIState = AudioTranscriptionUIState(),
+    /** The corpus engine answers instead of a model, so no model file is needed. */
+    val engineMode: Boolean = true,
     val showChangeFolderDialog: Boolean = false,
     val showSelectModelListDialog: Boolean = false,
     val showMoreOptionsPopup: Boolean = false,
@@ -637,6 +643,7 @@ class ChatScreenViewModel(
 
         return ChatScreenUIState(
             chat = defaultChat,
+            engineMode = sharedPrefStore.get(KEY_ENGINE_MODE, DEFAULT_ENGINE_MODE),
             globalChatSettings = sharedPrefStore.getGlobalChatSettings(),
             audioTranscriptionUIState = audioTranscriptionUIState,
         )
@@ -789,6 +796,9 @@ class ChatScreenViewModel(
         appDB.deleteMessage(messageId)
     }
 
+    private val sanadEngine by lazy { SanadEngine(context) }
+    private val dialogueStates = HashMap<Long, DialogueState>()
+
     private fun sendUserQuery(query: String, addMessageToDB: Boolean = true) {
         val chat = uiState.value.chat
         // Update the 'dateUsed' attribute of the current Chat instance
@@ -805,6 +815,16 @@ class ChatScreenViewModel(
         if (addMessageToDB) {
             appDB.addUserMessage(chat.id, query)
         }
+        if (uiState.value.engineMode) {
+            // The corpus engine answers here: deterministic, offline, no model file involved.
+            viewModelScope.launch {
+                val state = dialogueStates.getOrPut(chat.id) { DialogueState() }
+                val answer = withContext(Dispatchers.Default) { sanadEngine.respond(query, state) }
+                appDB.addAssistantMessage(chat.id, answer.reply.text)
+            }
+            return
+        }
+
         _uiState.update { it.copy(isGeneratingResponse = true, renderedPartialResponse = null) }
         smolLMManager.getResponse(
             query,

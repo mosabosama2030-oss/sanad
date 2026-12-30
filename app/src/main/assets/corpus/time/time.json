@@ -1,0 +1,103 @@
+{
+  "brain": "time",
+  "version": 1,
+  "intents": [
+    {
+      "id": "time_now",
+      "category": "وقت",
+      "forms": [
+        {
+          "text": "الساعة كام",
+          "dialect": "eg"
+        },
+        {
+          "text": "الوقت كام",
+          "dialect": "eg"
+        },
+        {
+          "text": "كام الساعة",
+          "dialect": "eg"
+        },
+        {
+          "text": "الساعه كام دلوقتي",
+          "dialect": "eg"
+        },
+        {
+          "text": "كم الساعة الان",
+          "dialect": "msa"
+        },
+        {
+          "text": "الوقت الان",
+          "dialect": "msa"
+        }
+      ],
+      "keywords": {
+        "الساعه": 1.5,
+        "الوقت": 1.0
+      },
+      "replies": [
+        "الساعة دلوقتي {clock}."
+      ],
+      "brain": "time"
+    },
+    {
+      "id": "date_today",
+      "category": "وقت",
+      "forms": [
+        {
+          "text": "التاريخ النهاردة",
+          "dialect": "eg"
+        },
+        {
+          "text": "تاريخ اليوم",
+          "dialect": "msa"
+        },
+        {
+          "text": "النهاردة كام",
+          "dialect": "eg"
+        },
+        {
+          "text": "انهي تاريخ اليوم",
+          "dialect": "eg"
+        }
+      ],
+      "keywords": {
+        "التاريخ": 1.5,
+        "تاريخ": 1.0
+      },
+      "replies": [
+        "النهاردة {date}."
+      ],
+      "brain": "time"
+    },
+    {
+      "id": "day_today",
+      "category": "وقت",
+      "forms": [
+        {
+          "text": "النهاردة يوم ايه",
+          "dialect": "eg"
+        },
+        {
+          "text": "اليوم ايه",
+          "dialect": "eg"
+        },
+        {
+          "text": "انهي يوم النهاردة",
+          "dialect": "eg"
+        },
+        {
+          "text": "ما هو اليوم",
+          "dialect": "msa"
+        }
+      ],
+      "keywords": {
+        "يوم": 1.0
+      },
+      "replies": [
+        "النهاردة {weekday}."
+      ],
+      "brain": "time"
+    }
+  ]
+}

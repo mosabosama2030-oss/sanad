@@ -52,6 +52,28 @@ class IntegrationChainTest {
         val store = io.shubham0204.smollmandroid.memory.InMemoryStore()
         val day = "2026-12-30"
         for ((key, value) in listOf("work.car_rent_per_shift" to 300.0, "general.الايجار" to 320.0)) {
+            liveFact(store, key, value, day)
+        }
+        val acrossFacts = store.factsLive().sumOf { store.versions(it.key).size }
+        val oneKey = store.versions("work.car_rent_per_shift").size
+        assertTrue("the old shape is satisfied by two unrelated facts", acrossFacts >= 2)
+        assertFalse("a correction is two versions of one key", oneKey >= 2)
+    }
+
+    /**
+     * One live fact with one version, written the way production writes it: inside a transaction.
+     *
+     * The transaction audit covers the test tree too, and it should. An exception carved out for
+     * tests is the kind of exception that later covers a helper which ships, so the rule stays
+     * uniform and this helper is where the write path lives.
+     */
+    private fun liveFact(
+        store: io.shubham0204.smollmandroid.memory.MemoryStore,
+        key: String,
+        value: Double,
+        day: String,
+    ) {
+        store.transaction {
             store.insertFact(io.shubham0204.smollmandroid.memory.Fact(key = key, subject = key, dateVerified = day))
             val vid =
                 store.insertVersion(
@@ -64,10 +86,6 @@ class IntegrationChainTest {
                 )
             store.updateFact(store.fact(key)!!.copy(liveVersionId = vid))
         }
-        val acrossFacts = store.factsLive().sumOf { store.versions(it.key).size }
-        val oneKey = store.versions("work.car_rent_per_shift").size
-        assertTrue("the old shape is satisfied by two unrelated facts", acrossFacts >= 2)
-        assertFalse("a correction is two versions of one key", oneKey >= 2)
     }
 
     @Test

@@ -453,8 +453,21 @@ class SanadEngine(
 
         // A value the message carries replaces what was there. Keeping the first value meant
         // «لو بدأت ٢ العصر» then «لو بدأت ١٠ الصبح» still computed from 2pm.
+        //
+        // A bare hour from 1 to 6 is the afternoon, because that is what it means to a driver, and
+        // the reply says so in its own words («لو بدأت 3 بعد الظهر») so he can see the reading and
+        // correct it with one word. The slot's source records that it was assumed, so the trace and
+        // the tests can tell an assumption from a figure he gave.
+        val bareHour = ArabicText.tokens(norm).none { it in CLOCK_WORDS }
         for ((name, value) in extractSlots(text, intent)) {
-            state.slots[name] = SlotValue(value, "input")
+            val isTimeSlot = intent.def.slots.firstOrNull { it.name == name }?.type == "time"
+            val mins = (value as? Number)?.toInt()
+            if (isTimeSlot && bareHour && mins != null && mins in 60..360) {
+                state.slots[name] = SlotValue(mins + 720, "assumed")
+                trace.add(TraceStep("assume", "$name=+12h (bare hour read as afternoon)"))
+            } else {
+                state.slots[name] = SlotValue(value, "input")
+            }
         }
 
         for (slot in intent.def.slots) {
@@ -537,6 +550,8 @@ class SanadEngine(
         }
         return out
     }
+
+    private val CLOCK_WORDS = setOf("الصبح", "العصر", "الظهر", "بالليل", "المغرب", "الفجر", "الصباح", "بليل", "الليل")
 
     private val DURATION_WORDS = setOf("ساعة", "ساعات", "ساعتين", "يوم", "أيام", "ايام", "اسبوع", "أسبوع", "شهر")
 
@@ -641,7 +656,7 @@ class SanadEngine(
             if (state.lastRender.containsKey(name)) continue
             if (intent.id == "math_calc") continue
             val entry = state.slots[name] ?: return downgrade(reply, trace, "slot $name has no source")
-            if (entry.source !in setOf("input", "state", "computed")) {
+            if (entry.source !in setOf("input", "state", "computed", "assumed")) {
                 return downgrade(reply, trace, "slot $name source ${entry.source}")
             }
         }

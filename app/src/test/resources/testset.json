@@ -1,5 +1,5 @@
 {
-  "note": "Real phrasings, deliberately not copies of the corpus forms. intent null = must fall back, never guess.",
+  "note": "Real phrasings, deliberately not copies of the corpus forms. intent null = must fall back, never guess. Compute questions expect math_brain because MathBrain.solve runs before the corpus and returns first: math_calc, percent_of and split_bill cannot be reached for an expression, and the maths reply is correct (verified 30 Dec: «احسبلي 240*0.17» -> 40.8 with working, «نقسم الفاتورة 600 على 4» -> 150). «بتعرف تعمل ايه يا سند» expects self_capabilities because the capabilities intent was removed from identity.json on 30 Dec and its forms moved to general/self.json.",
   "cases": [
     {
       "q": "السلام عليكم ورحمة الله",
@@ -59,7 +59,7 @@
     },
     {
       "q": "بتعرف تعمل ايه يا سند",
-      "intent": "capabilities"
+      "intent": "self_capabilities"
     },
     {
       "q": "ازاي استخدمك",
@@ -87,15 +87,15 @@
     },
     {
       "q": "احسبلي 240*0.17",
-      "intent": "math_calc"
+      "intent": "math_brain"
     },
     {
       "q": "كام 15 زايد 27",
-      "intent": "math_calc"
+      "intent": "math_brain"
     },
     {
       "q": "احسب ١٢ في ٨",
-      "intent": "math_calc"
+      "intent": "math_brain"
     },
     {
       "q": "الجو حر ولا ايه",
@@ -195,7 +195,7 @@
     },
     {
       "q": "احسبلي نسبة 10 في المية من 500",
-      "intent": "percent_of"
+      "intent": "math_brain"
     },
     {
       "q": "النسبة المئوية من المبلغ",
@@ -207,7 +207,7 @@
     },
     {
       "q": "نقسم الفاتورة 600 على 4",
-      "intent": "split_bill"
+      "intent": "math_brain"
     },
     {
       "q": "اكتبلي طلب أجازة يوم الخميس",
@@ -256,6 +256,14 @@
     {
       "q": "نزل اغنية",
       "intent": null
+    },
+    {
+      "q": "الشيفت كام ساعة",
+      "intent": "shift_length"
+    },
+    {
+      "q": "الشيفت بتاعي هيخلص امتى",
+      "intent": "shift_end"
     }
   ]
 }

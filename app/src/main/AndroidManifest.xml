@@ -59,6 +59,7 @@
             android:theme="@style/Theme.SmolLMAndroid" />
         <activity android:name=".ui.screens.model_download.DownloadModelActivity" />
         <activity android:name=".ui.screens.manage_tasks.ManageTasksActivity" />
+        <activity android:name=".ui.screens.memory.MemoryActivity" />
         <activity
             android:name=".ui.screens.manage_server.ManageServerActivity"
             android:exported="true"

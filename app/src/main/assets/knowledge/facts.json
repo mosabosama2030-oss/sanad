@@ -1,0 +1,225 @@
+{
+  "version": 1,
+  "note": "Facts are records, not sentences. kind = stated (his own words) | derived (computed by us) | assumption (never confirmed, the app must ask). review_days drives the staleness warning. A superseded value stays in the file with superseded=true so nothing states it as current.",
+  "facts": [
+    {
+      "id": "work.target_net_per_shift",
+      "subject": "صافي هدف الشيفت",
+      "value": 1000,
+      "unit": "EGP",
+      "kind": "stated",
+      "source": "كلامه في الشات، 14 ديسمبر 2026",
+      "date_verified": "2026-12-14",
+      "review_days": 180
+    },
+    {
+      "id": "work.car_rent_per_shift",
+      "subject": "إيجار العربية في الشيفت",
+      "value": 500,
+      "unit": "EGP",
+      "kind": "stated",
+      "source": "كلامه في الشات، 14 ديسمبر 2026",
+      "date_verified": "2026-12-14",
+      "review_days": 180
+    },
+    {
+      "id": "work.fuel_per_shift",
+      "subject": "البنزين في الشيفت",
+      "value": 300,
+      "unit": "EGP",
+      "kind": "stated",
+      "source": "صحّحها من 250 لـ 300، 26 ديسمبر 2026",
+      "date_verified": "2026-12-26",
+      "review_days": 60
+    },
+    {
+      "id": "work.fuel_per_shift.old",
+      "subject": "البنزين في الشيفت (قيمة قديمة)",
+      "value": 250,
+      "unit": "EGP",
+      "kind": "stated",
+      "source": "قوله في 14 ديسمبر 2026، اتصحح في 26 ديسمبر",
+      "date_verified": "2026-12-14",
+      "review_days": 60,
+      "superseded": true,
+      "superseded_by": "work.fuel_per_shift"
+    },
+    {
+      "id": "work.fuel_per_km",
+      "subject": "سعر البنزين لكل كيلومتر",
+      "value": 1.5,
+      "unit": "EGP/km",
+      "kind": "stated",
+      "source": "كلامه في الشات، 26 ديسمبر 2026",
+      "date_verified": "2026-12-26",
+      "review_days": 30
+    },
+    {
+      "id": "work.min_price_per_km",
+      "subject": "أقل سعر مقبول للكيلومتر",
+      "value": 10,
+      "unit": "EGP/km",
+      "kind": "stated",
+      "source": "«١٠ جنية سعر جيد»، 26 ديسمبر 2026",
+      "date_verified": "2026-12-26",
+      "review_days": 60
+    },
+    {
+      "id": "work.shift_hours",
+      "subject": "طول الشيفت",
+      "value": 8,
+      "unit": "hour",
+      "kind": "stated",
+      "source": "كلامه في الشات، 14 ديسمبر 2026",
+      "date_verified": "2026-12-14",
+      "review_days": 180
+    },
+    {
+      "id": "work.shift_km_allowance",
+      "subject": "مسافة الشيفت المسموحة",
+      "value": 200,
+      "unit": "km",
+      "kind": "stated",
+      "source": "كلامه في الشات، 14 ديسمبر 2026",
+      "date_verified": "2026-12-14",
+      "review_days": 180
+    },
+    {
+      "id": "work.platforms",
+      "subject": "المنصات اللي بيشتغل عليها",
+      "value": "Uber و DiDi",
+      "unit": "",
+      "kind": "stated",
+      "source": "كلامه في الشات، 14 ديسمبر 2026",
+      "date_verified": "2026-12-14",
+      "review_days": 365
+    },
+    {
+      "id": "work.morning_peak",
+      "subject": "الصبح وقت الذروة",
+      "value": "مشاوير أكتر وأسعار أعلى",
+      "unit": "",
+      "kind": "stated",
+      "source": "كلامه في الشات، 14 ديسمبر 2026",
+      "date_verified": "2026-12-14",
+      "review_days": 365
+    },
+    {
+      "id": "work.uber_commission",
+      "subject": "عمولة Uber",
+      "value": "100 جنيه لكل 10 مشاوير مكتملة",
+      "unit": "EGP",
+      "kind": "stated",
+      "source": "كلامه في الشات، 14 ديسمبر 2026",
+      "date_verified": "2026-12-14",
+      "review_days": 30
+    },
+    {
+      "id": "work.uber_price_note",
+      "subject": "سعر المشوار في Uber",
+      "value": "بيظهر قبل خصم العمولة",
+      "unit": "",
+      "kind": "stated",
+      "source": "كلامه في الشات، 14 ديسمبر 2026",
+      "date_verified": "2026-12-14",
+      "review_days": 90
+    },
+    {
+      "id": "work.didi_commission",
+      "subject": "عمولة DiDi",
+      "value": "8% من المشوار",
+      "unit": "%",
+      "kind": "stated",
+      "source": "كلامه في الشات، 14 ديسمبر 2026",
+      "date_verified": "2026-12-14",
+      "review_days": 30
+    },
+    {
+      "id": "work.didi_per_trip_fee",
+      "subject": "رسم ثابت على المشوار في DiDi",
+      "value": "بين 8 و 16 جنيه حسب وقت انتهاء المشوار",
+      "unit": "EGP",
+      "kind": "stated",
+      "source": "كلامه في الشات، 14 ديسمبر 2026",
+      "date_verified": "2026-12-14",
+      "review_days": 30
+    },
+    {
+      "id": "work.gross_per_shift",
+      "subject": "الإجمالي المطلوب في الشيفت",
+      "value": 1800,
+      "unit": "EGP",
+      "kind": "derived",
+      "source": "محسوبة: 1000 صافي + 500 إيجار + 300 بنزين",
+      "date_verified": "2026-12-26",
+      "review_days": 30,
+      "derived_from": ["work.target_net_per_shift", "work.car_rent_per_shift", "work.fuel_per_shift"]
+    },
+    {
+      "id": "work.per_hour",
+      "subject": "المطلوب في الساعة",
+      "value": 225,
+      "unit": "EGP/hour",
+      "kind": "derived",
+      "source": "محسوبة: 1800 ÷ 8 ساعات",
+      "date_verified": "2026-12-26",
+      "review_days": 30,
+      "derived_from": ["work.gross_per_shift", "work.shift_hours"]
+    },
+    {
+      "id": "work.per_km",
+      "subject": "المطلوب لكل كيلومتر",
+      "value": 9,
+      "unit": "EGP/km",
+      "kind": "derived",
+      "source": "محسوبة: 1800 ÷ 200 كم",
+      "date_verified": "2026-12-26",
+      "review_days": 30,
+      "derived_from": ["work.gross_per_shift", "work.shift_km_allowance"]
+    },
+    {
+      "id": "work.fuel_includes_cng",
+      "subject": "سعر الكيلومتر شامل الغاز؟",
+      "value": "مش متأكد",
+      "unit": "",
+      "kind": "assumption",
+      "source": "افتراض منّا، هو ما أكّدوش",
+      "date_verified": "2026-12-26",
+      "review_days": 7,
+      "ask": "سعر الـ1.5 جنيه للكيلومتر شامل الغاز ولا بنزين بس؟"
+    },
+    {
+      "id": "work.uber_commission_scope",
+      "subject": "عمولة Uber لكل حساب ولا لكل عربية؟",
+      "value": "مش معروف",
+      "unit": "",
+      "kind": "assumption",
+      "source": "اتسأل مرتين وما جاوبش",
+      "date_verified": "2026-12-14",
+      "review_days": 7,
+      "ask": "عمولة الـ100 جنيه لكل 10 مشاوير بتتحسب لكل حساب ولا لكل عربية؟"
+    },
+    {
+      "id": "work.didi_fee_windows",
+      "subject": "توقيت الرسم المتغير في DiDi",
+      "value": "16 جنيه من 6 لـ 10 الصبح ومن 4 لـ 8 بالليل، و8 جنيه غير كده",
+      "unit": "EGP",
+      "kind": "assumption",
+      "source": "افتراض منّا، هو قال «حسب وقت المشوار» بس",
+      "date_verified": "2026-12-26",
+      "review_days": 7,
+      "ask": "رسم DiDi المتغير بيزيد في أنهي ساعات بالظبط؟"
+    },
+    {
+      "id": "work.deadhead_rule",
+      "subject": "قاعدة المشي الفاضي",
+      "value": "أقل من 25%",
+      "unit": "%",
+      "kind": "assumption",
+      "source": "افتراض منّا",
+      "date_verified": "2026-12-26",
+      "review_days": 7,
+      "ask": "إيه نسبة المشي الفاضي اللي تعتبرها مقبولة في الشيفت؟"
+    }
+  ]
+}

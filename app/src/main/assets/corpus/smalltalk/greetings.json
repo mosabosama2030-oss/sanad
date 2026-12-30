@@ -41,6 +41,62 @@
         {
           "text": "ازيك يا سند",
           "dialect": "eg"
+        },
+        {
+          "text": "هاي",
+          "dialect": "eg"
+        },
+        {
+          "text": "هلا",
+          "dialect": "eg"
+        },
+        {
+          "text": "مرحبا",
+          "dialect": "msa"
+        },
+        {
+          "text": "يا سند",
+          "dialect": "eg"
+        },
+        {
+          "text": "ازيك عامل إيه",
+          "dialect": "eg"
+        },
+        {
+          "text": "اخبارك",
+          "dialect": "eg"
+        },
+        {
+          "text": "السلام عليكم ورحمة الله",
+          "dialect": "msa"
+        },
+        {
+          "text": "أهلاً سند",
+          "dialect": "eg"
+        },
+        {
+          "text": "اهلا يا سند",
+          "dialect": "eg"
+        },
+        {
+          "text": "هاي سند",
+          "dialect": "eg"
+        },
+        {
+          "text": "الو",
+          "dialect": "eg"
+        },
+        {
+          "text": "انت هنا",
+          "dialect": "eg"
+        },
+        {
+          "text": "يا هلا",
+          "dialect": "eg"
+        },
+        {
+          "text": "ازيك يا صاحبي",
+          "dialect": "eg"
         }
       ],
       "keywords": {
@@ -70,6 +126,38 @@
         {
           "text": "صباحو",
           "dialect": "eg"
+        },
+        {
+          "text": "صباح الخير يا سند",
+          "dialect": "eg"
+        },
+        {
+          "text": "صباح الفل يا سند",
+          "dialect": "eg"
+        },
+        {
+          "text": "صباحو يا سند",
+          "dialect": "eg"
+        },
+        {
+          "text": "صباح الخيرات",
+          "dialect": "eg"
+        },
+        {
+          "text": "صباح السكر",
+          "dialect": "eg"
+        },
+        {
+          "text": "صباح الورد",
+          "dialect": "eg"
+        },
+        {
+          "text": "صباح الخير عليك",
+          "dialect": "eg"
+        },
+        {
+          "text": "صباح النور يا سند",
+          "dialect": "eg"
         }
       ],
       "replies": [
@@ -93,6 +181,34 @@
         {
           "text": "ليلة سعيدة",
           "dialect": "msa"
+        },
+        {
+          "text": "مساء الخير يا سند",
+          "dialect": "eg"
+        },
+        {
+          "text": "مساء الفل",
+          "dialect": "eg"
+        },
+        {
+          "text": "مساء الورد",
+          "dialect": "eg"
+        },
+        {
+          "text": "مساء الخير عليك",
+          "dialect": "eg"
+        },
+        {
+          "text": "تصبح على خير يا سند",
+          "dialect": "eg"
+        },
+        {
+          "text": "ليلة سعيدة يا سند",
+          "dialect": "eg"
+        },
+        {
+          "text": "مساء النور يا سند",
+          "dialect": "eg"
         }
       ],
       "replies": [

@@ -216,8 +216,10 @@ object MathText {
         var s = toAsciiDigits(text)
         s = s.replace("×", "*").replace("÷", "/").replace("−", "-")
         s = s.replace("٪", "%")
-        s = s.replace(Regex("\\bأس\\b"), "^")
-        s = s.replace(Regex("\\bاس\\b"), "^")
+        // \b is ASCII-only in Java regex, so it never matches between a space and an Arabic
+        // letter: «٣ أس ٢» stayed unparsed. The lookarounds say "not inside an Arabic word".
+        s = s.replace(Regex("(?<![\\u0600-\\u06ff])أس(?![\\u0600-\\u06ff])"), "^")
+        s = s.replace(Regex("(?<![\\u0600-\\u06ff])اس(?![\\u0600-\\u06ff])"), "^")
         s = s.replace("زائد", "+").replace("زايد", "+").replace("موجب", "+")
         s = s.replace("ناقص", "-").replace("سالب", "-").replace("طرح", "-")
         s = s.replace("مضروب في", "*").replace("ضرب", "*")

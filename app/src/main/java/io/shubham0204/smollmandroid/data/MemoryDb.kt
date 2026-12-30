@@ -5,6 +5,9 @@
  * chats: a device on version 3 would open, run 3->4, find no 4->5 and throw inside AppDB's init,
  * before the chat screen existed. A separate file has nothing to migrate - it is created on first
  * open - so the upgrade cannot fail, and the two stores stay independently exportable.
+ *
+ * Do not merge this into AppDB. Two databases look untidy and consolidating them is what put a
+ * migration on the file that holds his chats, which is the crash this split removes.
  */
 package io.shubham0204.smollmandroid.data
 

@@ -272,6 +272,10 @@ def main():
     for dirpath, _, names in os.walk(root):
         if "/build/" in dirpath or "/.git" in dirpath:
             continue
+        # the gate is about code that ships. A test double and a harness legitimately write to many
+        # tables in a row with no transaction - that is what a fake store is for.
+        if "/app/src/test/" in dirpath + "/" or "/tools/" in dirpath + "/":
+            continue
         files += [
             os.path.normpath(os.path.join(dirpath, n)) for n in names if n.endswith(".kt")
         ]

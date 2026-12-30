@@ -1,0 +1,113 @@
+{
+  "brain": "smalltalk",
+  "version": 1,
+  "intents": [
+    {
+      "id": "greet_hello",
+      "category": "تحية",
+      "forms": [
+        {
+          "text": "السلام عليكم",
+          "dialect": "msa"
+        },
+        {
+          "text": "سلام عليكم",
+          "dialect": "eg"
+        },
+        {
+          "text": "اهلا",
+          "dialect": "eg"
+        },
+        {
+          "text": "أهلا",
+          "dialect": "msa"
+        },
+        {
+          "text": "ازيك",
+          "dialect": "eg"
+        },
+        {
+          "text": "إزيك",
+          "dialect": "eg"
+        },
+        {
+          "text": "عامل ايه",
+          "dialect": "eg"
+        },
+        {
+          "text": "اخبارك ايه",
+          "dialect": "eg"
+        },
+        {
+          "text": "ازيك يا سند",
+          "dialect": "eg"
+        }
+      ],
+      "keywords": {
+        "اهلا": 1.0,
+        "سلام": 1.0
+      },
+      "replies": [
+        "وعليكم السلام، أنا سند. تحت أمرك.",
+        "أهلاً بيك. اسأل وأنا أجاوب من اللي عندي.",
+        "أهلاً. قولي محتاج إيه."
+      ],
+      "priority": 2,
+      "brain": "smalltalk"
+    },
+    {
+      "id": "greet_morning",
+      "category": "تحية",
+      "forms": [
+        {
+          "text": "صباح الخير",
+          "dialect": "msa"
+        },
+        {
+          "text": "صباح الفل",
+          "dialect": "eg"
+        },
+        {
+          "text": "صباح النور",
+          "dialect": "eg"
+        },
+        {
+          "text": "صباحو",
+          "dialect": "eg"
+        }
+      ],
+      "replies": [
+        "صباح الخير، يومك سعيد.",
+        "صباح النور. أقدر أساعدك في إيه؟"
+      ],
+      "brain": "smalltalk"
+    },
+    {
+      "id": "greet_night",
+      "category": "تحية",
+      "forms": [
+        {
+          "text": "تصبح على خير",
+          "dialect": "eg"
+        },
+        {
+          "text": "مساء الخير",
+          "dialect": "msa"
+        },
+        {
+          "text": "مساء النور",
+          "dialect": "eg"
+        },
+        {
+          "text": "ليلة سعيدة",
+          "dialect": "msa"
+        }
+      ],
+      "replies": [
+        "وأنت من أهله. تصبح على خير.",
+        "مساء النور، ليلة سعيدة."
+      ],
+      "brain": "smalltalk"
+    }
+  ]
+}

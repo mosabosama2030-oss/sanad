@@ -1,0 +1,192 @@
+{
+  "brain": "work",
+  "version": 1,
+  "intents": [
+    {
+      "id": "shift_end",
+      "category": "الشيفت",
+      "forms": [
+        {
+          "text": "الشيفت بتاعي هيخلص امتى",
+          "dialect": "eg"
+        },
+        {
+          "text": "شيفتي تخلص الساعة كام",
+          "dialect": "eg"
+        },
+        {
+          "text": "لو بدأت 2 العصر هخلص امتى",
+          "dialect": "eg"
+        },
+        {
+          "text": "لو الشيفت 8 ساعات وبدأت 2 العصر هخلص امتى",
+          "dialect": "eg"
+        },
+        {
+          "text": "امتى اخلص شيفت",
+          "dialect": "eg"
+        },
+        {
+          "text": "متى ينتهي الشيفت",
+          "dialect": "msa"
+        },
+        {
+          "text": "هخلص الساعة كام",
+          "dialect": "eg"
+        }
+      ],
+      "keywords": {
+        "شيفت": 2.0,
+        "هخلص": 1.5,
+        "اخلص": 1.0
+      },
+      "slots": [
+        {
+          "name": "start",
+          "type": "time",
+          "ask": "بدأت الشيفت الساعة كام؟ قولي مثلاً «2 العصر» أو «8 الصبح»."
+        },
+        {
+          "name": "hours",
+          "type": "number",
+          "ask": "الشيفت كام ساعة؟"
+        }
+      ],
+      "compute": "shift_end",
+      "replies": [
+        "لو بدأت {start} وشيفت {hours} ساعة، هتخلص {end}."
+      ],
+      "followups": [
+        "احسب الأوفر تايم",
+        "الشيفت كام ساعة؟"
+      ],
+      "brain": "work"
+    },
+    {
+      "id": "hours_worked",
+      "category": "الشيفت",
+      "forms": [
+        {
+          "text": "اشتغلت كام ساعة",
+          "dialect": "eg"
+        },
+        {
+          "text": "عدد الساعات اللي اشتغلتها",
+          "dialect": "eg"
+        },
+        {
+          "text": "من 8 لـ 4 دي كام ساعة",
+          "dialect": "eg"
+        },
+        {
+          "text": "احسب ساعات الشغل",
+          "dialect": "eg"
+        },
+        {
+          "text": "كم ساعة عملت",
+          "dialect": "msa"
+        }
+      ],
+      "keywords": {
+        "ساعات": 2.0,
+        "اشتغلت": 2.0,
+        "عدد": 0.5
+      },
+      "slots": [
+        {
+          "name": "start",
+          "type": "time",
+          "ask": "بدأت الساعة كام؟"
+        },
+        {
+          "name": "end",
+          "type": "time",
+          "ask": "خلصت الساعة كام؟"
+        }
+      ],
+      "compute": "hours_between",
+      "replies": [
+        "من {start} لـ {end} = {hours} ساعة."
+      ],
+      "brain": "work"
+    },
+    {
+      "id": "leave_request_text",
+      "category": "الشيفت",
+      "forms": [
+        {
+          "text": "اكتبلي طلب أجازة",
+          "dialect": "eg"
+        },
+        {
+          "text": "عايز أجازة بكرة",
+          "dialect": "eg"
+        },
+        {
+          "text": "رسالة أجازة للمدير",
+          "dialect": "eg"
+        },
+        {
+          "text": "طلب إجازة",
+          "dialect": "msa"
+        }
+      ],
+      "keywords": {
+        "اجازه": 3.0,
+        "أجازة": 3.0
+      },
+      "slots": [
+        {
+          "name": "date",
+          "type": "text",
+          "ask": "الأجازة يوم إيه؟"
+        }
+      ],
+      "replies": [
+        "يا فندم، أرجو الموافقة على أجازة يوم {date}. وشكرًا.",
+        "تحية طيبة، أطلب أجازة يوم {date}، وأنا تحت أمرك في أي تغطية لازمة. شكرًا."
+      ],
+      "not_forms": [
+        "ابعت رساله",
+        "رساله ل",
+        "اكتبلي كود",
+        "رساله لامي"
+      ],
+      "brain": "work"
+    },
+    {
+      "id": "shift_swap_text",
+      "category": "الشيفت",
+      "forms": [
+        {
+          "text": "اكتبلي رسالة تبديل شيفت",
+          "dialect": "eg"
+        },
+        {
+          "text": "عايز أبدل الشيفت",
+          "dialect": "eg"
+        },
+        {
+          "text": "طلب تبديل وردية",
+          "dialect": "msa"
+        }
+      ],
+      "keywords": {
+        "تبديل": 2.0,
+        "ابدل": 1.5,
+        "ورديه": 1.5
+      },
+      "slots": [
+        {
+          "name": "date",
+          "type": "text",
+          "ask": "التبديل يوم إيه؟"
+        }
+      ],
+      "replies": [
+        "أرجو تبديل شيفت يوم {date} مع أي زميل متاح. شكرًا."
+      ],
+      "brain": "work"
+    }
+  ]
+}

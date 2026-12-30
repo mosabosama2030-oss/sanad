@@ -166,7 +166,7 @@ object CorpusLoader {
 
     fun load(context: Context): List<Domain> {
         val domains = ArrayList<Domain>()
-        val domainNames = context.assets.list("corpus")?.sorted() ?: emptyArray()
+        val domainNames = context.assets.list("corpus")?.sorted() ?: emptyArray<String>()
         for (domainName in domainNames) {
             val files = context.assets.list("corpus/$domainName")?.sorted() ?: continue
             val topics = ArrayList<TopicBrain>()

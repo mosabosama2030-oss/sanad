@@ -60,6 +60,20 @@ def split_top(text, sep=","):
     return out
 
 
+def nearest_marker(text, at, pattern):
+    """The marker that belongs to the declaration at `at`: the nearest one above it, and only if
+    nothing else was declared in between. A fixed-width window is not enough -- in a dense DAO
+    sixteen wipes sit sixty characters apart, and a window wide enough to reach one always
+    reaches three."""
+    if at is None:
+        return None
+    region_start = max(text.rfind("@Query", 0, at), text.rfind("@Entity", 0, at),
+                       text.rfind("\n\n", 0, at))
+    region = text[max(0, region_start):at]
+    hits = re.findall(pattern, region)
+    return re.match(pattern, hits[-1]) if hits else None
+
+
 def line_of(text, idx):
     return text.count("\n", 0, idx) + 1
 
@@ -110,7 +124,7 @@ def parse_entities(path, text):
         # A table whose size is bounded by construction can say so, and then its unbounded reads
         # are allowed. The declaration is printed with every run so it stays visible: a silence
         # nobody can see is how a check stops guarding anything.
-        bounded = re.search(r"//\s*lint:\s*bounded\b[^\n]*", text[max(0, m.start() - 400):m.start()])
+        bounded = nearest_marker(text, m.start(), r"//\s*lint:\s*bounded\b[^\n]*")
         out.append(dict(table=table, cls=name, pk=pk_cols, auto=auto, cols=cols,
                         indexes=indexes, uniques=uniques, path=path,
                         line=line_of(text, m.start()),
@@ -154,8 +168,7 @@ def check_file(path, text, entities, queries, classes):
         # and printed; undeclared, it warns.
         if re.match(r"\s*DELETE\s+FROM\b", q["sql"], re.I) and not has_where:
             at = q.get("at")
-            declared = re.search(r"//\s*lint:\s*wipe\b[^\n]*",
-                                 text[max(0, at - 300):at]) if at is not None else None
+            declared = nearest_marker(text, at, r"//\s*lint:\s*wipe\b[^\n]*")
             if declared:
                 add("INFO", "L7", q["path"], q["line"],
                     f"{q['name']} deletes every row of {tables[0] if tables else '?'},"
@@ -191,13 +204,26 @@ def check_file(path, text, entities, queries, classes):
                     continue
                 add("FAIL", "L1", q["path"], q["line"],
                     f"{q['name']} filters {t}.{c} and no index starts with {c} — full table scan")
-            for c in ocols:
-                if c not in e["cols"]:
-                    continue
-                if c in ordered:
-                    continue
-                add("WARN", "L1", q["path"], q["line"],
-                    f"{q['name']} sorts by {t}.{c} with no index — TEMP B-TREE sort")
+            # A sort is served when some index has the WHERE's columns as its prefix and then the
+            # ORDER BY columns in order: `WHERE docId=? ORDER BY ordinal` uses (docId, ordinal).
+            order_seq = [c for c in ocols if c in e["cols"]]
+            if order_seq:
+                candidates = [list(i) for i in e["indexes"] if i] + ([pk] if pk else [])
+                covered = False
+                for idx in candidates:
+                    if idx and idx[0] == order_seq[0]:
+                        covered = True        # a range on the sort column still comes back in order
+                        break
+                    rest = list(idx)
+                    while rest and rest[0] in wcols:
+                        rest.pop(0)
+                    if len(rest) >= len(order_seq) and rest[:len(order_seq)] == order_seq:
+                        covered = True
+                        break
+                if not covered:
+                    add("WARN", "L1", q["path"], q["line"],
+                        f"{q['name']} sorts by {t}.{', '.join(order_seq)} with no index that leads"
+                        f" there — TEMP B-TREE sort")
             # COUNT/SUM/MAX return one row; nothing is pulled into memory.
             aggregate_only = bool(re.match(r"\s*SELECT\s+(?:DISTINCT\s+)?(?:COUNT|SUM|AVG|MIN|MAX)\s*\(",
                                            q["sql"], re.I))
@@ -284,8 +310,9 @@ def main():
     for dirpath, _, names in os.walk(root):
         if "/build/" in dirpath or "/.git" in dirpath:
             continue
-        if "/src/test/" in dirpath or "/src/androidTest/" in dirpath or "/tools/" in dirpath:
-            continue          # test fixtures and scratch harnesses are not the shipped store
+        if "/src/test/" in dirpath or "/src/androidTest/" in dirpath or "/tools/" in dirpath \
+                or "/harness" in dirpath or "/stubs" in dirpath:
+            continue          # test fixtures, harnesses and compile stubs are not the shipped store
         files += [os.path.join(dirpath, n) for n in names if n.endswith(".kt")]
     texts = {}
     for f in files:

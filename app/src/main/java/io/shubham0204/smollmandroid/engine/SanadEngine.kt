@@ -260,8 +260,12 @@ class SanadEngine(
         // a pending slot only pulls the next turn back when the turn looks like an answer:
         // short, or carrying a value. A full new question must not be hijacked.
         if (state.pendingSlot != null && state.lastIntentId != null) {
+            // Length is a proxy that fails on exactly the questions he asks: «الوقت دلوقتي كام؟»
+            // is three tokens and is a question, not an answer. A turn with a question word in it
+            // is never taken as the answer to a pending slot.
+            val asksSomething = toks.any { it in ArabicText.QUESTION }
             val looksLikeAnswer =
-                toks.size <= 4 ||
+                (!asksSomething && toks.size <= 4) ||
                     Values.parseNumber(norm) != null ||
                     Values.parseTime(norm) != null
             if (looksLikeAnswer) return corpus.byId[state.lastIntentId]
@@ -318,8 +322,10 @@ class SanadEngine(
 
         trace.add(TraceStep("match", "${intent.id} ${fmt(m.score)} (${m.stage})"))
 
+        // A value the message carries replaces what was there. Keeping the first value meant
+        // «لو بدأت ٢ العصر» then «لو بدأت ١٠ الصبح» still computed from 2pm.
         for ((name, value) in extractSlots(text, intent)) {
-            if (!state.slots.containsKey(name)) state.slots[name] = SlotValue(value, "input")
+            state.slots[name] = SlotValue(value, "input")
         }
 
         for (slot in intent.def.slots) {

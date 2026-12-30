@@ -19,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import org.koin.core.annotation.Single
 import java.io.File
 import java.util.Date
+import kotlin.concurrent.thread
 
 @Database(
     entities = [Chat::class, ChatMessage::class, LLMModel::class, Task::class, Folder::class],

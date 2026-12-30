@@ -7,6 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
 /**
@@ -72,6 +73,78 @@ class BackupContainerTest {
     }
 
     private fun supported() = mapOf(BackupContainer.APP_DB to 4, BackupContainer.MEMORY_DB to 1)
+
+    @Test
+    fun anOlderMemoryDatabaseIsRefusedBecauseNothingCanUpgradeIt() {
+        // The chat database has migrations, the memory database has none. Accepting an older memory
+        // file here would put a database on the phone that Room refuses to open on the next launch.
+        val src = tempDir()
+        val app = fakeDb(src, BackupContainer.APP_DB, "Chat" to 1)
+        val mem = fakeDb(src, BackupContainer.MEMORY_DB, "segment" to 1)
+        val described = ArrayList<DbPart>()
+        described.add(BackupContainer.describe(BackupContainer.APP_DB, 4, app, counts(app)))
+        described.add(BackupContainer.describe(BackupContainer.MEMORY_DB, 0, mem, counts(mem)))
+        val logical = "{}".toByteArray()
+        val manifest = Manifest(createdAt = 1, databases = described, logical = LogicalPart(bytes = logical.size.toLong()))
+        val entries = linkedMapOf(
+            BackupContainer.dbEntry(BackupContainer.APP_DB) to app,
+            BackupContainer.dbEntry(BackupContainer.MEMORY_DB) to mem,
+        )
+        val zip = File(src, "older-memory.zip")
+        BackupContainer.write(zip, manifest, entries, logical)
+        val r = BackupContainer.restore(zip, tempDir(), supported(), counts, upgradable = setOf(BackupContainer.APP_DB))
+        assertTrue(r is BackupContainer.Result.Refused)
+        assertEquals(BackupContainer.OLDER_SCHEMA, (r as BackupContainer.Result.Refused).message)
+    }
+
+    @Test
+    fun anOlderChatDatabaseIsAcceptedBecauseItCanBeUpgraded() {
+        val src = tempDir()
+        val app = fakeDb(src, BackupContainer.APP_DB, "Chat" to 1)
+        val mem = fakeDb(src, BackupContainer.MEMORY_DB, "segment" to 1)
+        val described = ArrayList<DbPart>()
+        described.add(BackupContainer.describe(BackupContainer.APP_DB, 3, app, counts(app)))
+        described.add(BackupContainer.describe(BackupContainer.MEMORY_DB, 1, mem, counts(mem)))
+        val logical = "{}".toByteArray()
+        val manifest = Manifest(createdAt = 1, databases = described, logical = LogicalPart(bytes = logical.size.toLong()))
+        val entries = linkedMapOf(
+            BackupContainer.dbEntry(BackupContainer.APP_DB) to app,
+            BackupContainer.dbEntry(BackupContainer.MEMORY_DB) to mem,
+        )
+        val zip = File(src, "older-chat.zip")
+        BackupContainer.write(zip, manifest, entries, logical)
+        val r = BackupContainer.restore(zip, tempDir(), supported(), counts)
+        assertTrue(r is BackupContainer.Result.Ok)
+    }
+
+    @Test
+    fun verifyAcceptsTheContainerTheWriterJustWrote() {
+        val built = build()
+        assertEquals(null, BackupContainer.verify(built.zip, supported(), counts))
+    }
+
+    @Test
+    fun verifyRejectsAContainerWhoseBytesNoLongerMatchItsManifest() {
+        // The export reports success only after this check, so this is the case that used to be
+        // called "saved" and then refused by the restore as changed in transit.
+        val built = build()
+        val tampered = File(built.src, "tampered.zip")
+        ZipFile(built.zip).use { z ->
+            ZipOutputStream(tampered.outputStream()).use { out ->
+                for (entry in z.entries()) {
+                    out.putNextEntry(ZipEntry(entry.name))
+                    val bytes = z.getInputStream(entry).use { it.readBytes() }
+                    if (entry.name == BackupContainer.dbEntry(BackupContainer.APP_DB)) {
+                        out.write(bytes + "extra".toByteArray())
+                    } else {
+                        out.write(bytes)
+                    }
+                    out.closeEntry()
+                }
+            }
+        }
+        assertEquals(BackupContainer.CHANGED_IN_TRANSIT, BackupContainer.verify(tampered, supported(), counts))
+    }
 
     @Test
     fun manifestDescribesTheFileThatExists() {

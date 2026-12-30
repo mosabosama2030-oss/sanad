@@ -35,7 +35,7 @@ interface MemoryDao {
     @Query("SELECT s.* FROM segment s INNER JOIN segment_tag t ON t.segmentId = s.id WHERE t.tag = :tag ORDER BY s.ts DESC LIMIT :limit")
     fun segmentsWithTag(tag: String, limit: Int): List<SegmentRow>
     @Query("SELECT * FROM segment WHERE messageUid = :uid ORDER BY ordinal") fun segmentsOfMessage(uid: String): List<SegmentRow>
-    @Query("SELECT * FROM segment WHERE chatId = :chatId ORDER BY ts LIMIT :limit") fun segmentsOfChat(chatId: Long, limit: Int): List<SegmentRow>
+    @Query("SELECT * FROM segment WHERE chatId = :chatId ORDER BY ts") fun segmentsOfChat(chatId: Long): List<SegmentRow>
     @Query("SELECT COUNT(*) FROM segment") fun segmentCount(): Int
     @Query("DELETE FROM segment WHERE id IN (:ids)") fun deleteSegments(ids: List<Long>)
 
@@ -128,7 +128,7 @@ interface MemoryDao {
     @Query("SELECT * FROM promo_trip WHERE bonusKey = :key ORDER BY at") fun promoTrips(key: String): List<PromoTripRow>
     @Insert fun insertIncome(row: IncomeRow): Long
     @Query("SELECT * FROM income WHERE day = :day ORDER BY at") fun incomesOfDay(day: String): List<IncomeRow>
-    @Query("SELECT * FROM income ORDER BY at DESC LIMIT :limit") fun allIncomes(limit: Int): List<IncomeRow>
+    @Query("SELECT * FROM income ORDER BY at DESC") fun allIncomes(): List<IncomeRow>
 
     // ---- tombstones and the wipe ----------------------------------------------------------
     @Insert fun insertTombstone(row: TombstoneRow)

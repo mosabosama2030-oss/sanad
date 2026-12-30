@@ -74,7 +74,7 @@ class MemoryRoomStore(
     override fun segmentsWithTag(tag: String, limit: Int): List<Segment> = dao.segmentsWithTag(tag, limit).map { it.toModel() }
     override fun tagsOf(segmentId: Long): List<String> = dao.tagsOf(segmentId)
     override fun segmentsOfMessage(messageUid: String): List<Segment> = dao.segmentsOfMessage(messageUid).map { it.toModel() }
-    override fun segmentsOfChat(chatId: Long, limit: Int): List<Segment> = dao.segmentsOfChat(chatId, limit).map { it.toModel() }
+    override fun segmentsOfChat(chatId: Long): List<Segment> = dao.segmentsOfChat(chatId).map { it.toModel() }
     override fun segmentCount(): Int = dao.segmentCount()
 
     override fun deleteSegments(ids: List<Long>) = transaction {
@@ -173,7 +173,7 @@ class MemoryRoomStore(
     override fun promoTrips(bonusKey: String): List<PromoTrip> = dao.promoTrips(bonusKey).map { it.toModel() }
     override fun insertIncome(e: IncomeEntry): Long = dao.insertIncome(e.toRow())
     override fun incomesOfDay(day: String): List<IncomeEntry> = dao.incomesOfDay(day).map { it.toModel() }
-    override fun allIncomes(limit: Int): List<IncomeEntry> = dao.allIncomes(limit).map { it.toModel() }
+    override fun allIncomes(): List<IncomeEntry> = dao.allIncomes().map { it.toModel() }
 
     // ---- tombstones and the wipe ------------------------------------------------------------
     override fun insertTombstone(t: Tombstone) = dao.insertTombstone(t.toRow())

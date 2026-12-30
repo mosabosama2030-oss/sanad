@@ -1,6 +1,7 @@
 package io.shubham0204.smollmandroid.engine
 
 import android.content.Context
+import io.shubham0204.smollmandroid.engine.math.MathBrain
 import java.time.LocalDateTime
 import java.util.Locale
 import kotlin.math.abs
@@ -70,6 +71,18 @@ class SanadEngine(private val domains: List<Domain>) {
         val norm = ArabicText.normalise(text)
         trace.add(TraceStep("normalise", norm))
         if (norm.isEmpty()) return fallback(state, trace, "empty")
+
+        // ---- the maths brain gets first refusal: it computes, it never guesses
+        MathBrain.solve(text)?.let { m ->
+            trace.add(TraceStep("math", m.kind))
+            val kind =
+                when (m.kind) {
+                    "error" -> ReplyKind.FALLBACK
+                    "ask" -> ReplyKind.CLARIFY
+                    else -> ReplyKind.ANSWER
+                }
+            return Answer(Reply(m.text, "math_brain", kind, 1.0, "math"), "math", null, trace)
+        }
 
         // ---- stage 1: which domain
         val domainScores =
@@ -412,6 +425,11 @@ class SanadEngine(private val domains: List<Domain>) {
     ): Reply {
         if (reply.kind != ReplyKind.ANSWER) {
             trace.add(TraceStep("governor", "allow ${reply.kind.name.lowercase()}"))
+            return reply
+        }
+        if (reply.intentId == "math_brain") {
+            // computed by the maths brain, every number shown in the working
+            trace.add(TraceStep("governor", "allow math"))
             return reply
         }
         val intent = reply.intentId?.let { corpus.byId[it] }

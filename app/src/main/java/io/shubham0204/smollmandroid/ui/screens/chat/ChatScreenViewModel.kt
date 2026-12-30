@@ -246,6 +246,13 @@ class ChatScreenViewModel(
         val model =
             if (chat.llmModelId == -1L) null else modelsRepository.getModelFromId(chat.llmModelId)
         if (model == null) {
+            // Engine mode answers from the corpus and needs no model file at all. The first screen
+            // of an assistant that works offline must not be a dialog asking him to download
+            // something for a mode he is not using.
+            if (_uiState.value.engineMode) {
+                onComplete(ModelLoadingState.SUCCESS)
+                return
+            }
             if (chat.llmModelId != -1L) {
                 val updatedChat = chat.copy(llmModelId = -1L, llmModel = null)
                 appDB.updateChat(updatedChat)

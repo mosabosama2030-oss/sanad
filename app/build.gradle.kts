@@ -83,6 +83,17 @@ kotlin {
 
 ksp {
     arg("KOIN_CONFIG_CHECK", "true")
+    // Record every schema version. Without this the store ships at version 1 with nothing written
+    // down, and no future migration can be tested against what people actually have on their phones.
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+// The load test prints its numbers; without this they stay inside the report and nobody sees them.
+tasks.withType<Test>().configureEach {
+    testLogging {
+        showStandardStreams = true
+        events("passed", "failed", "skipped")
+    }
 }
 
 dependencies {
@@ -129,6 +140,7 @@ dependencies {
     implementation("androidx.room:room-runtime:$roomVersion")
     ksp("androidx.room:room-compiler:$roomVersion")
     implementation("androidx.room:room-ktx:$roomVersion")
+    testImplementation("androidx.room:room-testing:$roomVersion")
 
     // compose-icons: Feather icons pack
     // https://github.com/DevSrSouza/compose-icons
@@ -159,6 +171,8 @@ dependencies {
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.ui.test.junit4)
+    androidTestImplementation("androidx.room:room-testing:$roomVersion")
+
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
 }

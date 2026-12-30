@@ -8,6 +8,7 @@ class InMemoryStore : MemoryStore {
     private val facts = LinkedHashMap<String, Fact>()
     private val versions = ArrayList<FactVersion>()
     private val bonuses = LinkedHashMap<String, Bonus>()
+    private val promoTrips = ArrayList<PromoTrip>()
     private val entities = LinkedHashMap<String, Entity>()
     private val mentions = ArrayList<Mention>()
     private val relations = ArrayList<Relation>()
@@ -33,6 +34,7 @@ class InMemoryStore : MemoryStore {
         val ve = ArrayList(versions)
         val en = LinkedHashMap(entities)
         val bo = LinkedHashMap(bonuses)
+        val pt = ArrayList(promoTrips)
         val me = ArrayList(mentions)
         val re = ArrayList(relations)
         val su = LinkedHashMap(summaries)
@@ -51,6 +53,7 @@ class InMemoryStore : MemoryStore {
             versions.clear(); versions.addAll(ve)
             entities.clear(); entities.putAll(en)
             bonuses.clear(); bonuses.putAll(bo)
+            promoTrips.clear(); promoTrips.addAll(pt)
             mentions.clear(); mentions.addAll(me)
             relations.clear(); relations.addAll(re)
             summaries.clear(); summaries.putAll(su)
@@ -158,6 +161,14 @@ class InMemoryStore : MemoryStore {
     }
 
     override fun bonuses(): List<Bonus> = bonuses.values.toList()
+
+    override fun insertPromoTrip(t: PromoTrip): Long {
+        val id = if (t.id > 0) t.id else next()
+        promoTrips.add(t.copy(id = id))
+        return id
+    }
+
+    override fun promoTrips(bonusKey: String): List<PromoTrip> = promoTrips.filter { it.bonusKey == bonusKey }
 
     override fun bonus(key: String): Bonus? = bonuses[key]
 
@@ -316,7 +327,7 @@ class InMemoryStore : MemoryStore {
 
     override fun clearAll(): Map<String, Int> {
         val before = counts()
-        segments.clear(); segmentTags.clear(); facts.clear(); versions.clear(); entities.clear(); bonuses.clear()
+        segments.clear(); segmentTags.clear(); facts.clear(); versions.clear(); entities.clear(); bonuses.clear(); promoTrips.clear()
         mentions.clear(); relations.clear(); summaries.clear(); chunks.clear(); chunkSummaries.clear()
         contradictions.clear(); quality.clear(); tombstones.clear()
         return before
@@ -329,6 +340,7 @@ class InMemoryStore : MemoryStore {
             "versions" to versions.size,
             "entities" to entities.size,
             "bonuses" to bonuses.size,
+            "promo_trips" to promoTrips.size,
             "mentions" to mentions.size,
             "relations" to relations.size,
             "summaries" to summaries.size,

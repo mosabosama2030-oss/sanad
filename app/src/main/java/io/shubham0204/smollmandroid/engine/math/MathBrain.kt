@@ -11,6 +11,16 @@ object MathBrain {
 
     private val NUMBER = Regex("-?\\d+(?:\\.\\d+)?")
 
+    /** Words that only introduce an expression. Anything else in the sentence means it is a question. */
+    private val EXPRESSION_FILLER =
+        setOf(
+            "احسب", "احسبلي", "احسبها", "كام", "يساوي", "يساوى", "الناتج", "بس", "من", "فضلك",
+            "لي", "بقي", "هو", "ايه", "قد", "طلع", "وكام", "يساوي؟",
+        )
+
+    /** Rate and pay words: these belong to the domain brains, never to arithmetic. */
+    private val RATE_WORDS = listOf("سعر", "بسعر", "مضاعف", "عمولة", "راتب", "أجرة", "اجرة")
+
     fun solve(raw: String): MathAnswer? {
         val text = MathText.toAsciiDigits(raw).trim()
         if (text.isEmpty()) return null
@@ -52,6 +62,17 @@ object MathBrain {
 
     private fun solveExpression(text: String): MathAnswer? {
         val expr = MathText.extractExpression(text) ?: return null
+        // Arithmetic runs only when the utterance IS arithmetic. «سعر الساعة كام لو خدت 3000 على
+        // 120 ساعة» carries two numbers and one operator, and answering it as a subtraction is worse
+        // than not answering: he would act on a confident wrong number. Whatever is left of the
+        // sentence after the expression and the words that just introduce it must be nothing.
+        val leftover =
+            ArabicText.tokens(ArabicText.normalise(text))
+                .filter { it !in EXPRESSION_FILLER }
+                .filter { tok -> tok.none { it.isDigit() } && tok !in setOf("+", "-", "*", "/", "^", "%") }
+                .filter { tok -> tok.any { c -> c in '\u0621'..'\u064a' } }
+                .filter { tok -> tok !in ArabicText.normalise(expr) }
+        if (leftover.isNotEmpty()) return null
         // A lone number is not a calculation. «اضبط منبه الساعة 6» carries a 6 and must not come
         // back as «6 = 6»: the promise is that a question without a sum is never answered with one.
         if (!expr.any { it in "+-*/^%" }) return null
@@ -246,6 +267,10 @@ object MathBrain {
         val t = MathText.toAsciiDigits(text)
         val nums = NUMBER.findAll(t).mapNotNull { it.value.toDoubleOrNull() }.toList()
         if (nums.size < 2) return null
+
+        // A question about a rate belongs to the domain brain, not to the word-problem layer: it is
+        // asking what something costs per hour or per trip, not asking for a subtraction.
+        if (RATE_WORDS.any { t.contains(it) }) return null
 
         val subtracty = listOf("صرفت", "فاضل", "باقي", "خصم", "مشيت", "اتأخرت", "خدت")
         val dividey = listOf("للتر", "لكل", "على كل", "لكل واحد", "في اللتر")

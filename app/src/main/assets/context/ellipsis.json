@@ -1,0 +1,405 @@
+{
+  "version": 1,
+  "kind": "ellipsis-shapes",
+  "language": "ar-eg",
+  "note": "الرسالة اللي مفيش فيها فعل: رقم، وقت، مكان، «أيوه». دي أكتر رسالة هيكتبها، وأسهل واحدة تتفسّر غلط. القاعدة العامة: ناخد القيمة من الشكل، والموضوع من الحالة، ولو الاتنين مش متأكدين نسأل. مصعب بيبعت الفكرة على أكتر من رسالة، فالأشكال دي أهم من الصيغ المؤدبة.",
+  "inherit_order": [
+    {
+      "step": 1,
+      "from": "state.pending_slot",
+      "accept_if": "shape type == slot type",
+      "note": "سؤال لسه مفتوح: «بدأت الساعة كام؟» ← «2 العصر»"
+    },
+    {
+      "step": 2,
+      "from": "last intent",
+      "accept_if": "last intent has exactly one slot of this type and it is empty",
+      "note": "مفيش سؤال معلق، بس آخر intent ناقصه قيمة واحدة من النوع ده"
+    },
+    {
+      "step": 3,
+      "from": "last topic",
+      "accept_if": "the value fits a slot of the topic and the topic has one candidate intent",
+      "note": "الموضوع معروف والقيمة بتخصه"
+    },
+    {
+      "step": 4,
+      "from": "none",
+      "accept_if": "otherwise",
+      "note": "نسأل. التخمين هنا أغلى من السؤال"
+    }
+  ],
+  "shapes": [
+    {
+      "id": "bare_number",
+      "match": "normalised message is one number token only",
+      "examples": [
+        "8",
+        "٨",
+        "300"
+      ],
+      "fills": "number",
+      "inherits": "pending_slot (number) else the single empty number slot of last intent",
+      "if_ambiguous": "ASK",
+      "ask": "الرقم ده بتاع إيه؟ الساعات ولا الفلوس؟",
+      "worked": {
+        "turns": [
+          "الشيفت كام ساعة؟",
+          "8"
+        ],
+        "result": "slot hours = 8, then answer shift_end"
+      }
+    },
+    {
+      "id": "bare_duration",
+      "match": "number + duration unit (ساعة/ساعات/ساعتين/نص ساعة/يوم/أيام/أسبوع)",
+      "examples": [
+        "8 ساعات",
+        "ساعتين",
+        "نص ساعة",
+        "3 ايام"
+      ],
+      "fills": "number or hours",
+      "inherits": "pending_slot, then last intent's hours/days slot",
+      "if_ambiguous": "ASK",
+      "ask": "المدة دي بتاعة إيه؟",
+      "worked": {
+        "turns": [
+          "الشيفت 8 ساعات وبدأت 2 العصر هخلص امتى؟",
+          "3 ساعات"
+        ],
+        "result": "slot hours = 3 (تصحيح، مش إضافة)"
+      }
+    },
+    {
+      "id": "bare_time",
+      "match": "time expression only: «2 العصر»، «الساعة 8»، «بعد ساعتين»، «8 الصبح»",
+      "examples": [
+        "2 العصر",
+        "الساعة 8",
+        "بعد ساعتين",
+        "8 الصبح"
+      ],
+      "fills": "time",
+      "inherits": "pending_slot (time), then last intent's start/end slot",
+      "if_ambiguous": "ASK",
+      "ask": "الوقت ده بداية إيه؟",
+      "worked": {
+        "turns": [
+          "بدأت الشيفت الساعة كام؟",
+          "2 العصر"
+        ],
+        "result": "slot start = 14:00"
+      }
+    },
+    {
+      "id": "bare_money",
+      "match": "number + currency/unit (جنيه/جنية/الف/مية) or a bare number right after a money question",
+      "examples": [
+        "300 جنيه",
+        "الفين",
+        "مية"
+      ],
+      "fills": "number (amount/total)",
+      "inherits": "pending_slot, then the amount/total slot of last intent",
+      "if_ambiguous": "ASK",
+      "ask": "المبلغ ده إجمالي إيه؟",
+      "worked": {
+        "turns": [
+          "قسّم الحساب على كام واحد؟",
+          "5"
+        ],
+        "result": "slot people = 5"
+      }
+    },
+    {
+      "id": "bare_date",
+      "match": "date word only: «بكرة»، «الجمعة»، «يوم 5»",
+      "examples": [
+        "بكرة",
+        "الجمعة",
+        "يوم 5"
+      ],
+      "fills": "text or date",
+      "inherits": "pending_slot (date/text)",
+      "if_ambiguous": "ASK",
+      "ask": "التاريخ ده لإيه؟",
+      "worked": {
+        "turns": [
+          "اكتبلي طلب أجازة",
+          "بكرة"
+        ],
+        "result": "slot date = بكرة"
+      }
+    },
+    {
+      "id": "bare_place",
+      "match": "place only, optionally with «من»/«في»",
+      "examples": [
+        "من المعادي",
+        "المعادي",
+        "في وسط البلد"
+      ],
+      "fills": "text",
+      "inherits": "pending_slot (text) else nothing: Sanad has no places in the corpus today",
+      "if_ambiguous": "ASK",
+      "ask": "المكان ده بتاع إيه؟",
+      "worked": {
+        "turns": [
+          "محتاج أعرف المكان",
+          "المعادي"
+        ],
+        "result": "slot place = المعادي"
+      }
+    },
+    {
+      "id": "bare_yes",
+      "match": "one confirmation word only: أيوه / ايوة / صح / مظبوط / تمام",
+      "examples": [
+        "أيوه",
+        "صح",
+        "تمام"
+      ],
+      "fills": "nothing",
+      "inherits": "last question kind: yesno -> confirm; slot ask -> re-ask, never assume a value",
+      "if_ambiguous": "ASK",
+      "ask": "أيوه لإيه؟ محتاج القيمة نفسها.",
+      "worked": {
+        "turns": [
+          "قصدك الشيفت 8 ساعات؟",
+          "أيوه"
+        ],
+        "result": "confirm, then continue the same intent"
+      }
+    },
+    {
+      "id": "bare_no",
+      "match": "one negation word only: لأ / لا / مش",
+      "examples": [
+        "لأ",
+        "لا"
+      ],
+      "fills": "nothing",
+      "inherits": "last question kind: yesno -> negate and ask for the right value; answer -> correction without a target -> ASK",
+      "if_ambiguous": "ASK",
+      "ask": "لأ لإيه؟ قولي القيمة الصح.",
+      "worked": {
+        "turns": [
+          "هتخلص 10 بالليل، صح؟",
+          "لأ"
+        ],
+        "result": "ASK: أصلّح إيه؟"
+      }
+    },
+    {
+      "id": "bare_object_with_waw",
+      "match": "«و» + noun only, no verb, no question word",
+      "examples": [
+        "والردود",
+        "والصيغ",
+        "والأسعار",
+        "والمواعيد"
+      ],
+      "fills": "topic candidate",
+      "inherits": "same frame as the last answer: the noun is a new object in the same question shape",
+      "if_ambiguous": "ASK",
+      "ask": "عايز تعرف إيه عن {noun}؟",
+      "worked": {
+        "turns": [
+          "الشيفت كام ساعة؟",
+          "والردود"
+        ],
+        "result": "route the noun as a fresh query; if no intent matches it -> ASK"
+      }
+    },
+    {
+      "id": "bare_repeat",
+      "match": "one word asking again: تاني / كرر / مسمعتش",
+      "examples": [
+        "تاني",
+        "كرر"
+      ],
+      "fills": "nothing",
+      "inherits": "last reply text",
+      "if_ambiguous": "ASK",
+      "ask": "أعيد إيه؟",
+      "worked": {
+        "turns": [
+          "الشيفت هيخلص 10 بالليل",
+          "تاني"
+        ],
+        "result": "repeat_last verbatim"
+      }
+    },
+    {
+      "id": "bare_verb",
+      "match": "one imperative verb only: زود / فصّل / وضّح / كمّل",
+      "examples": [
+        "زود",
+        "فصّل"
+      ],
+      "fills": "nothing",
+      "inherits": "last answer",
+      "if_ambiguous": "ASK",
+      "ask": "أفصّل في إيه؟",
+      "worked": {
+        "turns": [
+          "الأوفر تايم 1.5",
+          "زود"
+        ],
+        "result": "expand the same answer from state slots, no new facts"
+      }
+    },
+    {
+      "id": "bare_day",
+      "match": "day word only: النهارده/النهاردة/امبارح/بكرة/الجمعة",
+      "examples": [
+        "النهاردة",
+        "امبارح",
+        "بكرة"
+      ],
+      "fills": "date or period",
+      "inherits": "pending_slot (date) else the period slot of last intent",
+      "if_ambiguous": "ASK",
+      "ask": "اليوم ده بتاع إيه؟",
+      "worked": {
+        "turns": [
+          "الشيفت جاب كام؟",
+          "امبارح"
+        ],
+        "result": "period = امبارح, then recompute"
+      }
+    },
+    {
+      "id": "bare_distance",
+      "match": "number + distance unit: كم/كيلو/كيلومتر",
+      "examples": [
+        "١٨٠ كم",
+        "45 كيلو"
+      ],
+      "fills": "number (distance)",
+      "inherits": "pending_slot else the distance slot of last intent; no distance slot -> ASK",
+      "if_ambiguous": "ASK",
+      "ask": "المسافة دي بتاعة إيه؟",
+      "worked": {
+        "turns": [
+          "مشوار النهاردة كام؟",
+          "١٨٠ كم"
+        ],
+        "result": "distance = 180"
+      }
+    },
+    {
+      "id": "bare_cost_item",
+      "match": "«و» + a cost noun: والبنزين، والغدا، والمواصلات، والصيانة",
+      "examples": [
+        "والبنزين؟",
+        "والأكل"
+      ],
+      "fills": "cost line item",
+      "inherits": "the cost frame of the last answer: a new line in the same calculation",
+      "if_ambiguous": "ASK",
+      "ask": "تحسب {item} إزاي؟",
+      "note": "لو مفيش intent للمصروف ده: «مش عندي حساب للبنزين» + MissLog. ممنوع رقم مخترع",
+      "worked": {
+        "turns": [
+          "الشيفت جاب 300",
+          "والبنزين؟"
+        ],
+        "result": "cost item بنزين -> لا intent -> ASK صريح"
+      }
+    },
+    {
+      "id": "fragment_noun",
+      "match": "single token that is in fragment_lexicon (a domain noun), no verb, no question word",
+      "examples": [
+        "الشيفت",
+        "البنزين"
+      ],
+      "fills": "topic",
+      "inherits": "sets the live topic, answers nothing",
+      "if_ambiguous": "ASK",
+      "ask": "عايز تعرف إيه عن {noun}؟",
+      "worked": {
+        "turns": [
+          "الشيفت"
+        ],
+        "result": "topic = الشيفت, ثم سؤال"
+      },
+      "note": "أي كلمة تانية لوحدها (ماشي، حلو، تم، سند) مش موضوع: تروح للمطابقة العادية"
+    },
+    {
+      "id": "fragment_value",
+      "match": "a value fragment when no slot is pending",
+      "examples": [
+        "8 ساعات",
+        "النهاردة",
+        "١٨٠ كم"
+      ],
+      "fills": "the single empty slot of the live topic whose type matches",
+      "inherits": "last topic",
+      "if_ambiguous": "ASK",
+      "ask": "القيمة دي بتاعة إيه؟",
+      "worked": {
+        "turns": [
+          "الشيفت 8 ساعات",
+          "بدأت 2 العصر"
+        ],
+        "result": "start = 14:00, then answer"
+      }
+    }
+  ],
+  "burst": {
+    "note": "مصعب بيبعت الفكرة على أكتر من رسالة: كلمة، وبعدها رقم، وبعدها سؤال. القاعدة: نضم الأجزاء قبل التصنيف، وممنوع نجاوب على جزء ناقص.",
+    "window_seconds": 90,
+    "assemble_when": "previous user message was a fragment (no verb, no question word) and this one is a fragment or completes it",
+    "do_not_assemble": "a full question, a marker alone, or a correction never gets merged into the previous fragment",
+    "worked": {
+      "turns": [
+        "الشيفت",
+        "8 ساعات",
+        "بدأت 2 العصر",
+        "والبنزين؟"
+      ],
+      "result": "أول ٣ رسايل = سؤال shift_end كامل (start 14:00, hours 8) فالإجابة 10 بالليل؛ الرابعة مصروف جديد بيتسأل عنه"
+    },
+    "example_source": "mosaab",
+    "grace_window_ms": 2000,
+    "grace_rule": "شظية بلا حاجة تتعلق بيها: سند مايسألش فورًا، بيستنى ٢ ثانية. لو كمّل فيهم، الشظيتين بيتجمعوا ومفيش سؤال. لو مكمّلش، بيسأل.",
+    "grace_example": {
+      "turns": [
+        "الشيفت",
+        "8 ساعات"
+      ],
+      "result": "مفيش سؤال بينهم: الاتنين اتجمعوا = shift_end بساعات 8",
+      "source": "mosaab"
+    }
+  },
+  "fragment_lexicon": [
+    "شيفت",
+    "الشيفت",
+    "فلوس",
+    "الفلوس",
+    "حساب",
+    "الحساب",
+    "بنزين",
+    "البنزين",
+    "وقت",
+    "الوقت",
+    "تاريخ",
+    "اجرة",
+    "الأجرة",
+    "تارجت",
+    "مشوار",
+    "ساعات",
+    "يوم",
+    "اسبوع",
+    "شهر",
+    "مواصلات",
+    "صيانة",
+    "غدا",
+    "ديزل",
+    "عداد",
+    "عدادات"
+  ]
+}

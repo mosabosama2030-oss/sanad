@@ -1,6 +1,7 @@
 {
   "brain": "general",
   "version": 1,
+  "note": "Every intent here needs one engine call: retrieval = messages. The hook strips the trigger words from the normalised question into {query}, searches LocalSearch, and fills {hits} and {hit_text}. When nothing matches, hit_text is «مفيش حاجة عندي عن كده» and hits is 0 — the replies below read correctly in both cases, because no reply branches on the count except recall_count.",
   "intents": [
     {
       "id": "recall_keyword",

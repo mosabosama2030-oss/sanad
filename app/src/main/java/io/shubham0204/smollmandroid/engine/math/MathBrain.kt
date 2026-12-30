@@ -52,6 +52,9 @@ object MathBrain {
 
     private fun solveExpression(text: String): MathAnswer? {
         val expr = MathText.extractExpression(text) ?: return null
+        // A lone number is not a calculation. «اضبط منبه الساعة 6» carries a 6 and must not come
+        // back as «6 = 6»: the promise is that a question without a sum is never answered with one.
+        if (!expr.any { it in "+-*/^%" }) return null
         return try {
             val value = ExpressionParser(expr).parse()
             val working = buildString {

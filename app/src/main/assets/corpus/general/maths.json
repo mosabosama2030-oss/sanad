@@ -1,0 +1,1015 @@
+/* data-analytics.js — محرك تحليل نتائج الطالبة.
+ * نقي، بدون أي اعتماديات، يعمل أوفلاين، حتمي (نفس السجل يعطي نفس الأرقام).
+ * لا يلمس الواجهة ولا التخزين: يأخذ سجل الإجابات ويرجع أرقام + استنتاجات.
+ *
+ * API:
+ *   AzhariAnalytics.analyze(input, options) -> report
+ *   AzhariAnalytics.VERSION, AzhariAnalytics.FLOORS, AzhariAnalytics.CONTRACT
+ */
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.AzhariAnalytics = factory();
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+
+  var VERSION = "1.0.0";
+
+  /* ---------- الحدود الدنيا: تحت كده النسبة مش بتتعرض خالص ---------- */
+  var FLOORS = {
+    percent: 5,        // أي نسبة عامة: ٥ إجابات على الأقل
+    lessonPercent: 4,  // نسبة درس واحد: ٤ إجابات
+    dayPercent: 3,     // نسبة يوم واحد في الرسم البياني: ٣ إجابات
+    retention: 3,      // نسبة احتفاظ في مدى زمني: ٣ أسئلة معادة
+    correlation: 8,    // أي ارتباط: ٨ أزواج على الأقل
+    correlationR: 0.35,// ومعامل ارتباط |r| >= 0.35
+    trend: 6,          // مقارنة أسبوع بأسبوع: ٦ إجابات في كل ناحية
+    readiness: 10,     // جاهزية مادة للامتحان: ١٠ إجابات
+    fatigueBucket: 4,  // خلية دقيقة-داخل-الجلسة: ٤ إجابات
+    cascade: 20        // تتابع الأخطاء: ٢٠ فرصة
+  };
+
+  var CONTRACT = {
+    answer: {
+      required: ["subjectId", "correct", "at"],
+      optional: ["questionId|code", "lessonId|quizId", "firstAttempt", "afterExplanation",
+        "attemptNo", "secs|ms", "sessionId", "index|pos", "mode"],
+      note: "الحد الأدنى الموجود فعلاً في سجل التطبيق: code, subjectId, correct, secs, mode, at. الباقي يحسّن الدقة."
+    },
+    session: {
+      required: ["id", "start"],
+      optional: ["end", "abandoned|completed", "checkin", "questionsPlanned"],
+      note: "من غيرها: الجلسات تُستنتج من sessionId، ومقاييس التوقف وإطالة الجلسة ترجع null."
+    },
+    checkin: { required: ["at", "level"], note: "level: 0=زهقانة, 1=تعبانة شوية, 2=تمام. أو value بالنص العربي." },
+    exam: { required: ["subjectId", "date"], note: "date بصيغة YYYY-MM-DD." }
+  };
+
+  /* ---------- أدوات ---------- */
+  function num(v) {
+    if (v === null || v === undefined || v === "") return null;
+    var n = typeof v === "number" ? v : parseFloat(String(v).replace(/[^\d.\-]/g, ""));
+    return isFinite(n) ? n : null;
+  }
+  function ms(v) {
+    if (v == null) return null;
+    if (typeof v === "number") return v > 1e11 ? v : (v > 1e9 ? v * 1000 : v);
+    var t = Date.parse(v);
+    return isNaN(t) ? null : t;
+  }
+  function clamp(x, a, b) { return Math.max(a, Math.min(b, x)); }
+  function sum(a) { var s = 0; for (var i = 0; i < a.length; i++) s += a[i]; return s; }
+  function mean(a) { return a.length ? sum(a) / a.length : null; }
+  function median(a) {
+    if (!a.length) return null;
+    var b = a.slice().sort(function (x, y) { return x - y; }), m = b.length >> 1;
+    return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2;
+  }
+  function sd(a) {
+    if (a.length < 2) return null;
+    var m = mean(a), s = 0;
+    for (var i = 0; i < a.length; i++) s += (a[i] - m) * (a[i] - m);
+    return Math.sqrt(s / (a.length - 1));
+  }
+  function pct(n, ok) { return n > 0 ? ok / n : null; }
+  function pctObj(n, ok, floor) {
+    var f = floor == null ? FLOORS.percent : floor;
+    if (n < f) return { value: null, n: n, ok: ok, shown: false, floor: f };
+    return { value: ok / n, n: n, ok: ok, shown: true, floor: f };
+  }
+  function r2(x) { return x == null ? null : Math.round(x * 100) / 100; }
+  function pearson(xs, ys) {
+    var n = xs.length;
+    if (n < 3 || n !== ys.length) return null;
+    var mx = mean(xs), my = mean(ys), sxy = 0, sxx = 0, syy = 0;
+    for (var i = 0; i < n; i++) {
+      var dx = xs[i] - mx, dy = ys[i] - my;
+      sxy += dx * dy; sxx += dx * dx; syy += dy * dy;
+    }
+    if (sxx === 0 || syy === 0) return null;
+    return sxy / Math.sqrt(sxx * syy);
+  }
+  function dayKey(t) {
+    var d = new Date(t);
+    return d.getFullYear() + "-" + (d.getMonth() + 1 < 10 ? "0" : "") + (d.getMonth() + 1) + "-" +
+      (d.getDate() < 10 ? "0" : "") + d.getDate();
+  }
+  function dayStart(t) { var d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); }
+  var DAY = 86400000;
+  function hourOf(t) { return new Date(t).getHours(); }
+  function timeBand(h) {
+    if (h >= 5 && h < 12) return "morning";
+    if (h >= 12 && h < 17) return "afternoon";
+    if (h >= 17 && h < 21) return "evening";
+    return "night";
+  }
+  var BAND_AR = { morning: "الصبح", afternoon: "بعد الضهر", evening: "بالليل بدري", night: "بالليل متأخر" };
+
+  /* ---------- تطبيع المدخلات ---------- */
+  var CHECKIN_LEVELS = {
+    "تمام": 2, "كويسة": 2, "كويس": 2, "مبسوطة": 2, "حلو": 2, "ok": 2, "good": 2, "fine": 2,
+    "تعبانة شوية": 1, "تعبانة": 1, "متوسطة": 1, "عادية": 1, "نص نص": 1, "tired": 1, "meh": 1,
+    "زهقانة": 0, "زهقان": 0, "مش قادرة": 0, "سيئة": 0, "تعبانة خالص": 0, "bad": 0, "low": 0
+  };
+  function checkinLevel(v) {
+    var n = num(v);
+    if (n != null && n >= 0 && n <= 2) return n;
+    if (typeof v === "string") {
+      var k = v.trim();
+      if (CHECKIN_LEVELS[k] != null) return CHECKIN_LEVELS[k];
+      var lower = k.toLowerCase();
+      if (CHECKIN_LEVELS[lower] != null) return CHECKIN_LEVELS[lower];
+    }
+    return null;
+  }
+
+  function normAnswer(a, i) {
+    if (!a || typeof a !== "object") return null;
+    var at = ms(a.at != null ? a.at : (a.timestamp != null ? a.timestamp : a.ts));
+    if (at == null) return null;
+    var secs = num(a.secs != null ? a.secs : a.seconds);
+    var millis = num(a.ms);
+    if (millis == null && secs != null) millis = secs * 1000;
+    if (millis != null && millis < 0) millis = null;
+    var after = a.afterExplanation === true || a.afterExplain === true;
+    var attemptNo = num(a.attemptNo);
+    var first = a.firstAttempt != null ? !!a.firstAttempt
+      : (a.attemptNo != null ? attemptNo <= 1 : !after);
+    var correct = a.correct === true || a.correct === 1 || a.ok === true || a.right === true;
+    var subjectId = a.subjectId != null ? String(a.subjectId) : (a.subject != null ? String(a.subject) : null);
+    var lessonId = a.lessonId != null ? String(a.lessonId)
+      : (a.lesson != null ? String(a.lesson)
+        : (a.quizId != null ? String(a.quizId) : (a.code ? String(a.code).split(":")[0] : null)));
+    var qid = a.questionId != null ? String(a.questionId) : (a.code != null ? String(a.code) : (a.id != null ? String(a.id) : "q" + i));
+    return {
+      at: at, day: dayKey(at), hour: hourOf(at), band: timeBand(hourOf(at)),
+      subjectId: subjectId, lessonId: lessonId, questionId: qid,
+      correct: correct, firstAttempt: first, afterExplanation: after,
+      repeat: a.mode === "review" || a.mode === "retention",
+      ms: millis, secs: millis == null ? null : Math.round(millis / 1000),
+      sessionId: a.sessionId != null ? String(a.sessionId) : null,
+      index: num(a.index != null ? a.index : (a.pos != null ? a.pos : a.i)),
+      mode: a.mode || null
+    };
+  }
+
+  function normSession(s, i) {
+    if (!s || typeof s !== "object") return null;
+    var start = ms(s.start != null ? s.start : (s.startedAt != null ? s.startedAt : s.at));
+    if (start == null) return null;
+    var end = ms(s.end != null ? s.end : (s.endedAt != null ? s.endedAt : s.finishedAt));
+    return {
+      id: s.id != null ? String(s.id) : "s" + i,
+      start: start, end: end,
+      abandoned: s.abandoned === true || s.completed === false ? true : (s.abandoned === false || s.completed === true ? false : null),
+      planned: num(s.questionsPlanned),
+      subjectId: s.subjectId != null ? String(s.subjectId) : null,
+      checkin: checkinLevel(s.checkin != null ? s.checkin : (s.checkinLevel != null ? s.checkinLevel : s.mood))
+    };
+  }
+
+  function normInput(input, options) {
+    var opt = options || {};
+    var rawAnswers = (input && (input.answers || input.log)) || [];
+    var answers = [];
+    for (var i = 0; i < rawAnswers.length; i++) {
+      var a = normAnswer(rawAnswers[i], i);
+      if (a) answers.push(a);
+    }
+    answers.sort(function (x, y) { return x.at - y.at || (x.questionId < y.questionId ? -1 : 1); });
+
+    var rawSessions = (input && input.sessions) || [];
+    var sessions = [];
+    for (var j = 0; j < rawSessions.length; j++) {
+      var s = normSession(rawSessions[j], j);
+      if (s) sessions.push(s);
+    }
+    var synthetic = false;
+    if (!sessions.length) {
+      /* من غير سجل جلسات: نجمع بالإجابة sessionId لو موجود، وإلا مفيش جلسات خالص */
+      var bySid = {};
+      answers.forEach(function (a) {
+        if (!a.sessionId) return;
+        if (!bySid[a.sessionId]) bySid[a.sessionId] = { id: a.sessionId, start: a.at, end: a.at, n: 0 };
+        bySid[a.sessionId].end = a.at; bySid[a.sessionId].n++;
+      });
+      sessions = Object.keys(bySid).map(function (k) {
+        return { id: k, start: bySid[k].start, end: bySid[k].end, abandoned: null, planned: null, subjectId: null, checkin: null, synthetic: true };
+      }).sort(function (x, y) { return x.start - y.start; });
+      synthetic = true; /* مفيش سجل جلسات حقيقي: كل إجابة لوحدها أو مجمّعة بـsessionId */
+    }
+    sessions.sort(function (x, y) { return x.start - y.start; });
+
+    var checkins = [];
+    var rawCheck = (input && input.checkins) || [];
+    for (var k = 0; k < rawCheck.length; k++) {
+      var c = rawCheck[k] || {};
+      var at = ms(c.at != null ? c.at : c.timestamp);
+      var lvl = checkinLevel(c.level != null ? c.level : (c.value != null ? c.value : c.answer));
+      if (at != null && lvl != null) checkins.push({ at: at, level: lvl, sessionId: c.sessionId != null ? String(c.sessionId) : null });
+    }
+    sessions.forEach(function (s) {
+      if (s.checkin == null) return;
+      checkins.push({ at: s.start, level: s.checkin, sessionId: s.id });
+    });
+    checkins.sort(function (x, y) { return x.at - y.at; });
+
+    var exams = {};
+    var rawExams = (input && (input.exams || input.examDates)) || [];
+    if (!Array.isArray(rawExams) && typeof rawExams === "object") {
+      Object.keys(rawExams).forEach(function (k2) { exams[k2] = String(rawExams[k2]).slice(0, 10); });
+    } else {
+      rawExams.forEach(function (e) {
+        if (e && e.subjectId != null && e.date) exams[String(e.subjectId)] = String(e.date).slice(0, 10);
+      });
+    }
+
+    var subjects = [];
+    var seen = {};
+    var rawSubjects = (input && input.subjects) || [];
+    rawSubjects.forEach(function (s) {
+      var id = String(s.id != null ? s.id : s.subjectId);
+      if (!seen[id]) { seen[id] = 1; subjects.push({ id: id, name: s.name || s.title || id, lessonsTotal: num(s.lessonsTotal) }); }
+    });
+    answers.forEach(function (a) {
+      if (a.subjectId && !seen[a.subjectId]) { seen[a.subjectId] = 1; subjects.push({ id: a.subjectId, name: a.subjectId, lessonsTotal: null }); }
+    });
+
+    var now = ms(opt.now != null ? opt.now : (input && input.now));
+    if (now == null) now = answers.length ? Math.max.apply(null, answers.map(function (a) { return a.at; })) : Date.now();
+
+    return {
+      answers: answers, sessions: sessions, checkins: checkins, exams: exams,
+      subjects: subjects, now: now, sessionsSynthetic: synthetic,
+      floor: Object.assign({}, FLOORS, (opt.floors || {}))
+    };
+  }
+
+  /* ---------- تجميع ---------- */
+  function groupBy(arr, keyFn) {
+    var out = {}, order = [];
+    arr.forEach(function (x) {
+      var k = keyFn(x);
+      if (k == null) return;
+      if (!out[k]) { out[k] = []; order.push(k); }
+      out[k].push(x);
+    });
+    return { map: out, keys: order };
+  }
+  function accuracyOf(arr) {
+    var n = arr.length, ok = 0;
+    for (var i = 0; i < n; i++) if (arr[i].correct) ok++;
+    return { n: n, ok: ok, value: pct(n, ok) };
+  }
+
+  /* ---------- ١) تقدم المنهج: تغطية، إتقان، احتفاظ، سرعة مقابل الامتحان ---------- */
+  function engineProgress(D) {
+    var floor = D.floor;
+    var bySubject = groupBy(D.answers, function (a) { return a.subjectId; });
+    var byLesson = groupBy(D.answers, function (a) { return a.subjectId + "|" + a.lessonId; });
+
+    /* احتفاظ: أول إجابة صحيحة لسؤال، وبعدها إجابة لنفس السؤال بعد فجوة */
+    var byQuestion = groupBy(D.answers, function (a) { return a.subjectId + "|" + a.questionId; });
+    var buckets = { d1: { n: 0, ok: 0 }, d7: { n: 0, ok: 0 }, d30: { n: 0, ok: 0 } };
+    var retentionBySubject = {};
+    byQuestion.keys.forEach(function (k) {
+      var seq = byQuestion.map[k];
+      var subj = seq[0].subjectId;
+      retentionBySubject[subj] = retentionBySubject[subj] || { d1: { n: 0, ok: 0 }, d7: { n: 0, ok: 0 }, d30: { n: 0, ok: 0 } };
+      for (var i = 0; i < seq.length; i++) {
+        if (!seq[i].correct) continue;
+        for (var j = i + 1; j < seq.length; j++) {
+          var gapDays = (seq[j].at - seq[i].at) / DAY;
+          if (gapDays < 1) continue;
+          var b = gapDays < 7 ? "d1" : (gapDays < 30 ? "d7" : "d30");
+          buckets[b].n++; retentionBySubject[subj][b].n++;
+          if (seq[j].correct) { buckets[b].ok++; retentionBySubject[subj][b].ok++; }
+          break;
+        }
+      }
+    });
+    var retention = {
+      day1: pctObj(buckets.d1.n, buckets.d1.ok, floor.retention),
+      day7: pctObj(buckets.d7.n, buckets.d7.ok, floor.retention),
+      day30: pctObj(buckets.d30.n, buckets.d30.ok, floor.retention)
+    };
+
+    var lessons = byLesson.keys.map(function (k) {
+      var arr = byLesson.map[k];
+      var acc = accuracyOf(arr);
+      var subj = arr[0].subjectId, lid = arr[0].lessonId;
+      var ret = retentionBySubject[subj] || null;
+      var mastery = null;
+      if (acc.n >= floor.lessonPercent) {
+        var last = arr[arr.length - 1];
+        var base = acc.value;
+        var retRate = ret && ret.d7.n >= floor.retention ? ret.d7.ok / ret.d7.n : null;
+        mastery = retRate == null ? base : 0.65 * base + 0.35 * retRate;
+        if (!last.correct) mastery *= 0.7; /* آخر محاولة غلط: الإتقان مش ثابت */
+      }
+      return {
+        subjectId: subj, lessonId: lid, n: acc.n, ok: acc.ok,
+        accuracy: acc.n >= floor.lessonPercent ? r2(acc.value) : null,
+        mastery: mastery == null ? null : r2(mastery),
+        lastAt: arr[arr.length - 1].at,
+        shown: acc.n >= floor.lessonPercent
+      };
+    }).sort(function (a, b) { return (a.accuracy == null ? 2 : a.accuracy) - (b.accuracy == null ? 2 : b.accuracy); });
+
+    var daysToExam = {};
+    var todayStart = dayStart(D.now);
+    Object.keys(D.exams).forEach(function (sid) {
+      var d = Date.parse(D.exams[sid] + "T00:00:00");
+      if (!isNaN(d)) daysToExam[sid] = Math.round((d - todayStart) / DAY);
+    });
+
+    var subjects = D.subjects.map(function (s) {
+      var arr = bySubject.map[s.id] || [];
+      var acc = accuracyOf(arr);
+      var subLessons = lessons.filter(function (l) { return l.subjectId === s.id; });
+      var mastered = subLessons.filter(function (l) { return l.mastery != null && l.mastery >= 0.8; }).length;
+      var ret = retentionBySubject[s.id] || { d1: { n: 0, ok: 0 }, d7: { n: 0, ok: 0 }, d30: { n: 0, ok: 0 } };
+      var lessonsSeen = subLessons.length;
+      var coverage = s.lessonsTotal ? Math.min(1, lessonsSeen / s.lessonsTotal) : null;
+      var daysLeft = daysToExam[s.id] != null ? daysToExam[s.id] : null;
+      var pace = null;
+      if (s.lessonsTotal && daysLeft != null && daysLeft > 0) {
+        var remaining = Math.max(0, s.lessonsTotal - lessonsSeen);
+        pace = { remainingLessons: remaining, daysLeft: daysLeft, lessonsPerDayNeeded: r2(remaining / daysLeft) };
+      }
+      return {
+        subjectId: s.id, name: s.name,
+        answered: acc.n,
+        accuracy: acc.n >= floor.percent ? r2(acc.value) : null,
+        accuracyShown: acc.n >= floor.percent,
+        lessonsSeen: lessonsSeen,
+        lessonsTotal: s.lessonsTotal || null,
+        coverage: coverage == null ? null : r2(coverage),
+        lessonsMastered: mastered,
+        retention7: ret.d7.n >= floor.retention ? r2(ret.d7.ok / ret.d7.n) : null,
+        retention7N: ret.d7.n,
+        lastTouched: arr.length ? arr[arr.length - 1].at : null,
+        daysSinceTouch: arr.length ? Math.round((todayStart - dayStart(arr[arr.length - 1].at)) / DAY) : null,
+        examDate: D.exams[s.id] || null,
+        daysToExam: daysLeft,
+        pace: pace
+      };
+    }).sort(function (a, b) { return (b.answered || 0) - (a.answered || 0); });
+
+    var totalLessonsSeen = lessons.length;
+    var totalLessonsPlanned = D.subjects.reduce(function (t, s) { return t + (s.lessonsTotal || 0); }, 0);
+
+    return {
+      subjects: subjects,
+      lessons: lessons,
+      retention: retention,
+      totals: {
+        answers: D.answers.length,
+        subjectsTouched: subjects.filter(function (s) { return s.answered > 0; }).length,
+        subjectsTotal: D.subjects.length,
+        lessonsSeen: totalLessonsSeen,
+        lessonsPlanned: totalLessonsPlanned || null,
+        coverage: totalLessonsPlanned ? r2(totalLessonsSeen / totalLessonsPlanned) : null,
+        lessonsMastered: lessons.filter(function (l) { return l.mastery != null && l.mastery >= 0.8; }).length
+      }
+    };
+  }
+
+  /* ---------- ٢) الاستيعاب: أول محاولة مقابل بعد الشرح ---------- */
+  function engineComprehension(D) {
+    var floor = D.floor;
+    var first = D.answers.filter(function (a) { return a.firstAttempt && !a.afterExplanation; });
+    var after = D.answers.filter(function (a) { return a.afterExplanation || !a.firstAttempt; });
+    var fa = accuracyOf(first), aa = accuracyOf(after);
+
+    var byLesson = groupBy(D.answers, function (a) { return a.subjectId + "|" + a.lessonId; });
+    var lessons = byLesson.keys.map(function (k) {
+      var arr = byLesson.map[k];
+      var f = arr.filter(function (a) { return a.firstAttempt && !a.afterExplanation; });
+      var x = arr.filter(function (a) { return a.afterExplanation || !a.firstAttempt; });
+      var fo = accuracyOf(f), xo = accuracyOf(x);
+      return {
+        subjectId: arr[0].subjectId, lessonId: arr[0].lessonId,
+        firstN: fo.n, firstAcc: fo.n >= floor.lessonPercent ? r2(fo.value) : null,
+        afterN: xo.n, afterAcc: xo.n >= floor.lessonPercent ? r2(xo.value) : null,
+        explanations: xo.n,
+        gap: (fo.n >= floor.lessonPercent && xo.n >= floor.lessonPercent) ? r2(xo.value - fo.value) : null
+      };
+    });
+    var withGap = lessons.filter(function (l) { return l.gap != null; });
+    var understoodFirstTime = withGap.filter(function (l) { return l.firstAcc >= 0.8; }).length;
+
+    /* «فهم مرة» مقابل «فهم ثابت»: درس اتجاوب صح بعد الشرح بس رجع غلط بعدين */
+    var fragile = withGap.filter(function (l) { return l.afterAcc >= 0.8 && l.firstAcc < 0.5; }).length;
+
+    return {
+      firstAttempt: { value: fa.n >= floor.percent ? r2(fa.value) : null, n: fa.n, ok: fa.ok, shown: fa.n >= floor.percent },
+      afterCorrection: { value: aa.n >= floor.percent ? r2(aa.value) : null, n: aa.n, ok: aa.ok, shown: aa.n >= floor.percent },
+      lift: (fa.n >= floor.percent && aa.n >= floor.percent) ? r2(aa.value - fa.value) : null,
+      lessons: lessons,
+      lessonsCompared: withGap.length,
+      understoodFirstTime: understoodFirstTime,
+      fragileAfterCorrection: fragile,
+      explanationsPerLesson: withGap.length ? r2(mean(withGap.map(function (l) { return l.explanations; }))) : null
+    };
+  }
+
+  /* ---------- ٣) الانتباه والتركيز ---------- */
+  function engineAttention(D) {
+    var floor = D.floor;
+    var timed = D.answers.filter(function (a) { return a.ms != null && a.ms > 0; });
+    var right = timed.filter(function (a) { return a.correct; });
+    var wrong = timed.filter(function (a) { return !a.correct; });
+
+    var fast = timed.filter(function (a) { return a.ms < 5000; });
+    var slow = timed.filter(function (a) { return a.ms > 120000; });
+    var xs = timed.map(function (a) { return Math.min(a.ms, 300000); });
+    var ys = timed.map(function (a) { return a.correct ? 1 : 0; });
+    var rTime = timed.length >= floor.correlation ? pearson(xs, ys) : null;
+
+    /* انحدار الدقة جوه الجلسة: أول تلت مقابل آخر تلت */
+    var sess = buildSessionViews(D);
+    var posPairs = [];
+    sess.withData.forEach(function (s) {
+      var n = s.answers.length;
+      if (n < 3) return;
+      var third = Math.max(1, Math.floor(n / 3));
+      var head = s.answers.slice(0, third), tail = s.answers.slice(n - third);
+      var h = accuracyOf(head), t = accuracyOf(tail);
+      posPairs.push({ head: h.value, tail: t.value, n: n, headN: h.n, tailN: t.n });
+    });
+    var headAcc = posPairs.length ? mean(posPairs.map(function (p) { return p.head; })) : null;
+    var tailAcc = posPairs.length ? mean(posPairs.map(function (p) { return p.tail; })) : null;
+
+    /* التوقف في نص الجلسة */
+    var abandoned = sess.withData.filter(function (s) { return s.abandoned === true; });
+    var abandonAt = abandoned.map(function (s) { return s.answers.length; });
+    var abandonMinute = abandoned.filter(function (s) { return s.end != null; })
+      .map(function (s) { return Math.round((s.end - s.start) / 60000); });
+
+    /* فجوات خاملة جوه الجلسة */
+    var gaps = [];
+    sess.withData.forEach(function (s) {
+      for (var i = 1; i < s.answers.length; i++) {
+        var g = (s.answers[i].at - s.answers[i - 1].at) / 1000;
+        if (g > 90) gaps.push(g);
+      }
+    });
+
+    return {
+      timedAnswers: timed.length,
+      medianSecCorrect: right.length ? r2(median(right.map(function (a) { return a.ms; })) / 1000) : null,
+      medianSecWrong: wrong.length ? r2(median(wrong.map(function (a) { return a.ms; })) / 1000) : null,
+      fastShare: fast.length >= floor.dayPercent ? r2(fast.length / timed.length) : null,
+      fastN: fast.length,
+      slowShare: slow.length >= floor.dayPercent ? r2(slow.length / timed.length) : null,
+      slowN: slow.length,
+      timeVsCorrectness: (rTime != null && Math.abs(rTime) >= floor.correlationR) ? r2(rTime) : null,
+      timeVsCorrectnessRaw: r2(rTime),
+      timeVsCorrectnessN: timed.length,
+      withinSession: {
+        sessionsMeasured: posPairs.length,
+        firstThirdAccuracy: headAcc == null ? null : r2(headAcc),
+        lastThirdAccuracy: tailAcc == null ? null : r2(tailAcc),
+        drop: (headAcc != null && tailAcc != null) ? r2(tailAcc - headAcc) : null
+      },
+      abandonment: {
+        sessions: abandoned.length,
+        sessionsWithData: sess.withData.length,
+        medianQuestionsAtAbandon: abandonAt.length ? median(abandonAt) : null,
+        medianMinutesAtAbandon: abandonMinute.length ? median(abandonMinute) : null,
+        note: sess.synthetic ? "الجلسات مستنتجة من الإجابات، فالتوقف الحقيقي مش مقروء" : null
+      },
+      idleGaps: {
+        count: gaps.length,
+        totalMinutes: gaps.length ? r2(sum(gaps) / 60) : null,
+        longestSeconds: gaps.length ? Math.round(Math.max.apply(null, gaps)) : null
+      }
+    };
+  }
+
+  /* ---------- جلسات موحّدة للاستخدام في كل المحركات ---------- */
+  function buildSessionViews(D) {
+    var views = [];
+    var byId = {};
+    D.sessions.forEach(function (s) {
+      var v = { id: s.id, start: s.start, end: s.end, abandoned: s.abandoned, planned: s.planned,
+        subjectId: s.subjectId, checkin: s.checkin, answers: [], synthetic: !!s.synthetic };
+      views.push(v); byId[s.id] = v;
+    });
+    var orphans = [];
+    D.answers.forEach(function (a) {
+      if (a.sessionId && byId[a.sessionId]) { byId[a.sessionId].answers.push(a); return; }
+      if (a.sessionId && !byId[a.sessionId]) {
+        var nv = { id: a.sessionId, start: a.at, end: a.at, abandoned: null, planned: null, subjectId: a.subjectId, checkin: null, answers: [], synthetic: true };
+        views.push(nv); byId[a.sessionId] = nv; nv.answers.push(a); return;
+      }
+      var placed = null;
+      for (var i = views.length - 1; i >= 0; i--) {
+        var v = views[i];
+        if (v.start <= a.at && (v.end == null ? a.at - v.start < 3 * 3600000 : a.at <= v.end)) { placed = v; break; }
+      }
+      if (placed) placed.answers.push(a); else orphans.push(a);
+    });
+    orphans.forEach(function (a) {
+      views.push({ id: "u" + a.at, start: a.at, end: a.at, abandoned: null, planned: null, subjectId: a.subjectId, checkin: null, answers: [a], synthetic: true });
+    });
+    views.sort(function (x, y) { return x.start - y.start; });
+    views.forEach(function (v) { v.answers.sort(function (x, y) { return x.at - y.at; }); });
+    var withData = views.filter(function (v) { return v.answers.length > 0; });
+    return { all: views, withData: withData, synthetic: D.sessionsSynthetic };
+  }
+
+  /* ---------- ٤) الثبات: تفاوت اليوم باليوم وتتابع الأخطاء ---------- */
+  function engineStability(D) {
+    var floor = D.floor;
+    var byDay = groupBy(D.answers, function (a) { return a.day; });
+    var days = byDay.keys.map(function (k) {
+      var acc = accuracyOf(byDay.map[k]);
+      return { day: k, n: acc.n, ok: acc.ok, accuracy: acc.n >= floor.dayPercent ? r2(acc.value) : null, value: acc.value };
+    }).sort(function (a, b) { return a.day < b.day ? -1 : 1; });
+    var shown = days.filter(function (d) { return d.accuracy != null; });
+    var vals = shown.map(function (d) { return d.value; });
+
+    var sess = buildSessionViews(D);
+    var afterWrong = { n: 0, wrong: 0 }, afterRight = { n: 0, wrong: 0 };
+    sess.withData.forEach(function (s) {
+      for (var i = 1; i < s.answers.length; i++) {
+        var prev = s.answers[i - 1], cur = s.answers[i];
+        var tgt = prev.correct ? afterRight : afterWrong;
+        tgt.n++; if (!cur.correct) tgt.wrong++;
+      }
+    });
+    var opportunities = afterWrong.n + afterRight.n;
+    var pWrongAfterWrong = afterWrong.n ? afterWrong.wrong / afterWrong.n : null;
+    var pWrongAfterRight = afterRight.n ? afterRight.wrong / afterRight.n : null;
+
+    return {
+      daysStudied: days.length,
+      daysWithEnoughData: shown.length,
+      dailyAccuracy: days,
+      dailySd: vals.length >= 3 ? r2(sd(vals)) : null,
+      bestDay: shown.length ? shown.slice().sort(function (a, b) { return b.value - a.value; })[0] : null,
+      worstDay: shown.length ? shown.slice().sort(function (a, b) { return a.value - b.value; })[0] : null,
+      cascade: {
+        opportunities: opportunities,
+        pWrongAfterWrong: (opportunities >= floor.cascade && afterWrong.n >= 8) ? r2(pWrongAfterWrong) : null,
+        pWrongAfterRight: (opportunities >= floor.cascade && afterRight.n >= 8) ? r2(pWrongAfterRight) : null,
+        lift: (opportunities >= floor.cascade && afterWrong.n >= 8 && afterRight.n >= 8) ? r2(pWrongAfterWrong - pWrongAfterRight) : null,
+        n: opportunities
+      }
+    };
+  }
+
+  /* ---------- ٥) التعب: الدقة كدالة للدقيقة جوه الجلسة ---------- */
+  var FATIGUE_BUCKETS = [
+    { id: "m0_5", from: 0, to: 5, ar: "أول ٥ دقايق" },
+    { id: "m5_10", from: 5, to: 10, ar: "من ٥ لـ١٠ دقايق" },
+    { id: "m10_20", from: 10, to: 20, ar: "من ١٠ لـ٢٠ دقيقة" },
+    { id: "m20_30", from: 20, to: 30, ar: "من ٢٠ لـ٣٠ دقيقة" },
+    { id: "m30_45", from: 30, to: 45, ar: "من ٣٠ لـ٤٥ دقيقة" },
+    { id: "m45p", from: 45, to: Infinity, ar: "أكتر من ٤٥ دقيقة" }
+  ];
+  function engineFatigue(D) {
+    var floor = D.floor;
+    var sess = buildSessionViews(D);
+    var buckets = FATIGUE_BUCKETS.map(function (b) { return { id: b.id, ar: b.ar, n: 0, ok: 0, value: null, shown: false }; });
+    var usableSessions = 0;
+    sess.withData.forEach(function (s) {
+      if (s.start == null) return;
+      usableSessions++;
+      s.answers.forEach(function (a) {
+        var minute = (a.at - s.start) / 60000;
+        if (minute < 0 || minute > 600) return;
+        for (var i = 0; i < FATIGUE_BUCKETS.length; i++) {
+          var b = FATIGUE_BUCKETS[i];
+          if (minute >= b.from && minute < b.to) { buckets[i].n++; if (a.correct) buckets[i].ok++; break; }
+        }
+      });
+    });
+    buckets.forEach(function (b) { b.value = b.n ? b.ok / b.n : null; b.shown = b.n >= floor.fatigueBucket; });
+    var overall = accuracyOf(D.answers).value;
+
+    var onset = null;
+    for (var i = 1; i < buckets.length; i++) {
+      var b = buckets[i], prev = buckets[i - 1];
+      if (!b.shown || !prev.shown) continue;
+      if (b.value < overall - 0.15 && b.value < prev.value) { onset = FATIGUE_BUCKETS[i].from; break; }
+    }
+    var recommendation = null;
+    if (onset != null) {
+      /* نوقف عند آخر مدى كانت فيه فوق مستواها، مش بعد الهبوط */
+      var idx = 0;
+      for (var k = 0; k < FATIGUE_BUCKETS.length; k++) if (FATIGUE_BUCKETS[k].from === onset) idx = k;
+      var lastGood = idx > 0 ? FATIGUE_BUCKETS[idx - 1].to : 10;
+      recommendation = Math.min(45, Math.max(10, lastGood));
+    } else {
+      var longest = null;
+      buckets.forEach(function (b, idx) { if (b.shown && b.value >= overall - 0.15) longest = FATIGUE_BUCKETS[idx].to; });
+      recommendation = longest == null ? null : Math.min(45, longest === Infinity ? 45 : longest);
+    }
+
+    return {
+      sessionsMeasured: usableSessions,
+      buckets: buckets.map(function (b) {
+        return { id: b.id, label: b.ar, n: b.n, accuracy: b.shown ? r2(b.value) : null, raw: b.value };
+      }),
+      baselineAccuracy: overall == null ? null : r2(overall),
+      onsetMinute: onset,
+      recommendedSessionMinutes: recommendation,
+      shown: buckets.filter(function (b) { return b.shown; }).length > 0
+    };
+  }
+
+  /* ---------- ٦) الترابطات ---------- */
+  function engineCorrelations(D) {
+    var floor = D.floor;
+    var out = { timeOfDay: null, checkin: null, sessionLength: null, lessonPairs: [], notes: [] };
+
+    /* وقت اليوم */
+    var byBand = groupBy(D.answers, function (a) { return a.band; });
+    var bands = Object.keys(BAND_AR).map(function (k) {
+      var arr = byBand.map[k] || [];
+      var acc = accuracyOf(arr);
+      return { band: k, label: BAND_AR[k], n: acc.n, accuracy: acc.n >= floor.dayPercent ? r2(acc.value) : null, raw: acc.value };
+    });
+    var bandShown = bands.filter(function (b) { return b.accuracy != null; });
+    if (bandShown.length >= 2) {
+      var best = bandShown.slice().sort(function (a, b) { return b.raw - a.raw; })[0];
+      var worst = bandShown.slice().sort(function (a, b) { return a.raw - b.raw; })[0];
+      out.timeOfDay = { bands: bands, best: best, worst: worst, spread: r2(best.raw - worst.raw) };
+    } else {
+      out.timeOfDay = { bands: bands, best: null, worst: null, spread: null };
+      out.notes.push("وقت اليوم: محتاج دقيقتين على الأقل فيهم ٣ إجابات.");
+    }
+
+    /* إجابة سؤال الحالة مقابل دقة الجلسة */
+    var sess = buildSessionViews(D);
+    var pairs = [];
+    sess.withData.forEach(function (s) {
+      if (s.checkin == null || !s.answers.length) return;
+      pairs.push({ x: s.checkin, y: accuracyOf(s.answers).value, n: s.answers.length });
+    });
+    if (pairs.length >= floor.correlation) {
+      var rCheck = pearson(pairs.map(function (p) { return p.x; }), pairs.map(function (p) { return p.y; }));
+      out.checkin = {
+        sessions: pairs.length,
+        r: (rCheck != null && Math.abs(rCheck) >= floor.correlationR) ? r2(rCheck) : null,
+        rRaw: r2(rCheck),
+        byLevel: [0, 1, 2].map(function (lv) {
+          var g = pairs.filter(function (p) { return p.x === lv; });
+          return { level: lv, sessions: g.length, accuracy: g.length >= floor.dayPercent ? r2(mean(g.map(function (p) { return p.y; }))) : null };
+        })
+      };
+    } else {
+      out.checkin = { sessions: pairs.length, r: null, byLevel: [], note: "محتاج ٨ جلسات فيها إجابة سؤال الحالة." };
+    }
+
+    /* طول الجلسة مقابل الدقة */
+    var lenPairs = sess.withData.filter(function (s) { return s.answers.length >= 2; })
+      .map(function (s) { return { x: s.answers.length, y: accuracyOf(s.answers).value }; });
+    if (lenPairs.length >= floor.correlation) {
+      var rLen = pearson(lenPairs.map(function (p) { return p.x; }), lenPairs.map(function (p) { return p.y; }));
+      out.sessionLength = {
+        sessions: lenPairs.length,
+        r: (rLen != null && Math.abs(rLen) >= floor.correlationR) ? r2(rLen) : null,
+        rRaw: r2(rLen)
+      };
+    } else {
+      out.sessionLength = { sessions: lenPairs.length, r: null };
+    }
+
+    /* دروس بتفشل مع بعض: خطأ في الاثنين جوه نفس الجلسة مقابل التوقع */
+    var byLesson = groupBy(D.answers, function (a) { return a.subjectId + "|" + a.lessonId; });
+    var lessonErr = {};
+    byLesson.keys.forEach(function (k) {
+      var arr = byLesson.map[k];
+      var wrong = arr.filter(function (a) { return !a.correct; }).length;
+      lessonErr[k] = { subjectId: arr[0].subjectId, lessonId: arr[0].lessonId, n: arr.length, p: arr.length >= floor.lessonPercent ? wrong / arr.length : null };
+    });
+    var keys = byLesson.keys.filter(function (k) { return lessonErr[k].p != null; });
+    var pairOut = [];
+    for (var i = 0; i < keys.length; i++) {
+      for (var j = i + 1; j < keys.length; j++) {
+        var a = keys[i], b = keys[j];
+        var co = 0, together = 0;
+        sess.withData.forEach(function (s) {
+          var wa = false, wb = false, ha = false, hb = false;
+          s.answers.forEach(function (ans) {
+            var k = ans.subjectId + "|" + ans.lessonId;
+            if (k === a) { ha = true; if (!ans.correct) wa = true; }
+            if (k === b) { hb = true; if (!ans.correct) wb = true; }
+          });
+          if (ha && hb) { together++; if (wa && wb) co++; }
+        });
+        if (together < floor.correlation) continue;
+        var expected = lessonErr[a].p * lessonErr[b].p * together;
+        var lift = expected > 0 ? co / expected : null;
+        if (lift != null && lift >= 1.5 && co >= 3) {
+          pairOut.push({ a: { subjectId: lessonErr[a].subjectId, lessonId: lessonErr[a].lessonId, errorRate: r2(lessonErr[a].p) },
+            b: { subjectId: lessonErr[b].subjectId, lessonId: lessonErr[b].lessonId, errorRate: r2(lessonErr[b].p) },
+            sessionsTogether: together, bothWrong: co, lift: r2(lift) });
+        }
+      }
+    }
+    pairOut.sort(function (x, y) { return y.lift - x.lift; });
+    out.lessonPairs = pairOut.slice(0, 5);
+    return out;
+  }
+
+  /* ---------- ٧) التوقع: الجاهزية والأيام المطلوبة ---------- */
+  function enginePrediction(D, progress) {
+    var floor = D.floor;
+    var todayStart = dayStart(D.now);
+    var bySubject = groupBy(D.answers, function (a) { return a.subjectId; });
+
+    var out = [];
+    progress.subjects.forEach(function (s) {
+      var arr = bySubject.map[s.subjectId] || [];
+      var acc = accuracyOf(arr);
+      var parts = [];
+      if (acc.n >= floor.readiness) parts.push({ k: "accuracy", w: 0.35, v: acc.value });
+      if (s.retention7 != null) parts.push({ k: "retention", w: 0.25, v: s.retention7 });
+      if (s.coverage != null) parts.push({ k: "coverage", w: 0.2, v: s.coverage });
+      if (s.daysSinceTouch != null) parts.push({ k: "recency", w: 0.1, v: clamp(1 - s.daysSinceTouch / 14, 0, 1) });
+      var wsum = parts.reduce(function (t, p) { return t + p.w; }, 0);
+      var readiness = null;
+      if (parts.length && acc.n >= floor.readiness) {
+        readiness = parts.reduce(function (t, p) { return t + p.w * p.v; }, 0) / wsum;
+      }
+      /* المعدل الحالي: دروس جديدة في آخر ١٤ يوم */
+      var recent = arr.filter(function (a) { return a.at >= D.now - 14 * DAY; });
+      var recentLessons = {};
+      recent.forEach(function (a) { recentLessons[a.lessonId] = 1; });
+      var perDay = Object.keys(recentLessons).length / 14;
+      var daysNeeded = null;
+      if (s.pace && s.pace.remainingLessons > 0) {
+        daysNeeded = perDay > 0 ? Math.ceil(s.pace.remainingLessons / perDay) : null;
+      } else if (s.pace && s.pace.remainingLessons === 0) {
+        daysNeeded = 0;
+      }
+      var reasons = [];
+      if (s.daysToExam != null && s.daysToExam >= 0) {
+        if (s.accuracy != null && s.accuracy < 0.6) reasons.push("الدقة " + Math.round(s.accuracy * 100) + "٪ في " + acc.n + " سؤال");
+        if (s.daysSinceTouch != null && s.daysSinceTouch >= 7) reasons.push("آخر مراجعة ليها بقالها " + s.daysSinceTouch + " يوم");
+        if (s.coverage != null && s.coverage < 0.4) reasons.push("غطّت " + Math.round(s.coverage * 100) + "٪ من الدروس");
+        if (s.pace && s.pace.lessonsPerDayNeeded > perDay && s.pace.remainingLessons > 0) {
+          reasons.push("محتاجة " + s.pace.lessonsPerDayNeeded + " درس/يوم وبتمشي " + r2(perDay));
+        }
+      }
+      var atRisk = false;
+      if (s.daysToExam != null && s.daysToExam >= 0 && s.daysToExam <= 21) {
+        if (readiness != null && readiness < 0.6) atRisk = true;
+        if (s.daysSinceTouch != null && s.daysSinceTouch >= 7) atRisk = true;
+        if (s.coverage != null && s.coverage < 0.4 && s.daysToExam <= 14) atRisk = true;
+      }
+      out.push({
+        subjectId: s.subjectId, name: s.name,
+        readiness: readiness == null ? null : r2(readiness),
+        confidence: acc.n >= 30 ? "high" : (acc.n >= floor.readiness ? "medium" : "low"),
+        n: acc.n,
+        daysToExam: s.daysToExam,
+        lessonsRemaining: s.pace ? s.pace.remainingLessons : null,
+        lessonsPerDayNow: r2(perDay),
+        daysNeeded: daysNeeded,
+        atRisk: atRisk,
+        reasons: reasons,
+        parts: parts.map(function (p) { return { k: p.k, v: r2(p.v), w: p.w }; })
+      });
+    });
+    out.sort(function (a, b) {
+      if (a.atRisk !== b.atRisk) return a.atRisk ? -1 : 1;
+      return (a.readiness == null ? 2 : a.readiness) - (b.readiness == null ? 2 : b.readiness);
+    });
+    return {
+      subjects: out,
+      atRisk: out.filter(function (s) { return s.atRisk; }),
+      nextExam: (function () {
+        var withExam = out.filter(function (s) { return s.daysToExam != null && s.daysToExam >= 0; });
+        withExam.sort(function (a, b) { return a.daysToExam - b.daysToExam; });
+        return withExam[0] || null;
+      })()
+    };
+  }
+
+  /* ---------- ٨) الاكتشافات: كلام مفهوم بدليل من البيانات ---------- */
+  function pctAr(v) { return Math.round(v * 100) + "٪"; }
+  function daysAr(n) { return n === 0 ? "النهاردة" : (n === 1 ? "يوم واحد" : (n === 2 ? "يومين" : n + " يوم")); }
+  function sessAr(n) { return n === 1 ? "جلسة واحدة" : (n === 2 ? "جلستين" : n + " جلسات"); }
+  function nameOf(D, sid) {
+    for (var i = 0; i < D.subjects.length; i++) if (D.subjects[i].id === sid) return D.subjects[i].name;
+    return sid;
+  }
+  function engineDiscovery(D, M) {
+    var f = [];
+    var n = D.answers.length;
+    var overall = accuracyOf(D.answers);
+
+    if (n === 0) {
+      f.push({ id: "no-data", engine: "discovery", strength: 1,
+        ar: "لسه مفيش إجابات متسجلة، فمفيش تحليل. أول ما تحل أسئلة الصفحة هتبدأ تتكلم.",
+        evidence: { answers: 0 } });
+      return f;
+    }
+
+    f.push({ id: "baseline", engine: "progress", strength: 1,
+      ar: "اتجاوب " + n + " سؤال، " + overall.ok + " صح. النسبة العامة " + (overall.n >= D.floor.percent ? pctAr(overall.value) : "مش بتتعرض قبل " + D.floor.percent + " إجابات") + ".",
+      evidence: { answers: n, correct: overall.ok, floor: D.floor.percent } });
+
+    var subs = M.progress.subjects.filter(function (s) { return s.accuracy != null; });
+    if (subs.length >= 2) {
+      var best = subs.slice().sort(function (a, b) { return b.accuracy - a.accuracy; })[0];
+      var worst = subs.slice().sort(function (a, b) { return a.accuracy - b.accuracy; })[0];
+      f.push({ id: "subject-spread", engine: "progress", strength: 0.8,
+        ar: "أقوى مادة " + best.name + " (" + pctAr(best.accuracy) + " من " + best.answered + " سؤال)، وأضعف مادة " + worst.name + " (" + pctAr(worst.accuracy) + " من " + worst.answered + "). الفرق " + Math.round((best.accuracy - worst.accuracy) * 100) + " نقطة.",
+        evidence: { best: best.subjectId, bestAcc: best.accuracy, bestN: best.answered, worst: worst.subjectId, worstAcc: worst.accuracy, worstN: worst.answered } });
+    }
+
+    /* تركّز الخطأ جوه مادة واحدة: أغلب أخطاء المادة في درس واحد */
+    var bySubj = groupBy(D.answers, function (a) { return a.subjectId; });
+    bySubj.keys.forEach(function (sid) {
+      var arr = bySubj.map[sid];
+      var wrong = arr.filter(function (a) { return !a.correct; });
+      if (wrong.length < 4) return;
+      var byLesson = groupBy(wrong, function (a) { return a.lessonId; });
+      var top = byLesson.keys.map(function (k) { return { lessonId: k, n: byLesson.map[k].length }; })
+        .sort(function (a, b) { return b.n - a.n; })[0];
+      var share = top.n / wrong.length;
+      if (share >= 0.6) {
+        var allInLesson = arr.filter(function (a) { return a.lessonId === top.lessonId; });
+        var accLesson = accuracyOf(allInLesson);
+        f.push({ id: "error-cluster-" + sid, engine: "discovery", strength: r2(share),
+          ar: "غلطك في " + nameOf(D, sid) + " كلّه تقريباً في درس «" + top.lessonId + "»: " + top.n + " غلط من " + wrong.length + "، ودقة الدرس ده " +
+            (accLesson.n >= D.floor.lessonPercent ? pctAr(accLesson.value) : "مش محسوبة") + " من " + accLesson.n + " سؤال. المشكلة في الدرس ده تحديداً، مش في المادة كلها.",
+          evidence: { subjectId: sid, lessonId: top.lessonId, wrongInLesson: top.n, wrongInSubject: wrong.length, lessonN: accLesson.n } });
+      }
+    });
+
+    /* الفهم الأول مقابل بعد الشرح */
+    if (M.comprehension.lift != null && M.comprehension.lift >= 0.2) {
+      f.push({ id: "comprehension-gap", engine: "comprehension", strength: r2(Math.min(1, M.comprehension.lift * 2)),
+        ar: "أول مرة بتجاوب " + pctAr(M.comprehension.firstAttempt.value) + " صح (" + M.comprehension.firstAttempt.n + " سؤال)، وبعد الشرح بتوصل " + pctAr(M.comprehension.afterCorrection.value) +
+          " (" + M.comprehension.afterCorrection.n + " سؤال). يعني المشكلة في الفهم من أول مرة، مش في القدرة على الحل.",
+        evidence: { first: M.comprehension.firstAttempt.value, firstN: M.comprehension.firstAttempt.n, after: M.comprehension.afterCorrection.value, afterN: M.comprehension.afterCorrection.n } });
+    }
+
+    /* الاحتفاظ */
+    var ret = M.progress.retention;
+    if (ret.day1.value != null && ret.day7.value != null && ret.day7.value < ret.day1.value - 0.15) {
+      f.push({ id: "retention-drop", engine: "progress", strength: 0.9,
+        ar: "بعد يوم بتفضل فاكرة " + pctAr(ret.day1.value) + " (" + ret.day1.n + " سؤال)، وبعد أسبوع بتنزل لـ" + pctAr(ret.day7.value) + " (" + ret.day7.n + "). اللي بيثبت محتاج مراجعة على اليوم السابع.",
+        evidence: { day1: ret.day1.value, day1N: ret.day1.n, day7: ret.day7.value, day7N: ret.day7.n } });
+    }
+
+    /* التعب */
+    if (M.fatigue.onsetMinute != null) {
+      f.push({ id: "fatigue-onset", engine: "fatigue", strength: 0.85,
+        ar: "دقتها بتفضل ثابتة لحد حوالي الدقيقة " + M.fatigue.onsetMinute + " جوه الجلسة، وبعدها بتنزل تحت مستواها (" + pctAr(M.fatigue.baselineAccuracy) + "). الجلسة الأنسب حوالي " + M.fatigue.recommendedSessionMinutes + " دقيقة.",
+        evidence: { onsetMinute: M.fatigue.onsetMinute, baseline: M.fatigue.baselineAccuracy, recommended: M.fatigue.recommendedSessionMinutes, buckets: M.fatigue.buckets } });
+    }
+
+    /* وقت اليوم */
+    if (M.correlations.timeOfDay && M.correlations.timeOfDay.best && M.correlations.timeOfDay.spread != null && M.correlations.timeOfDay.spread >= 0.15) {
+      var t = M.correlations.timeOfDay;
+      f.push({ id: "time-of-day", engine: "correlations", strength: 0.7,
+        ar: "أحسن وقت عندها " + t.best.label + " (" + pctAr(t.best.accuracy) + " من " + t.best.n + " سؤال)، وأضعف وقت " + t.worst.label + " (" + pctAr(t.worst.accuracy) + " من " + t.worst.n + "). الفرق " + Math.round(t.spread * 100) + " نقطة.",
+        evidence: { best: t.best, worst: t.worst } });
+    }
+
+    /* تتابع الأخطاء */
+    if (M.stability.cascade.lift != null && M.stability.cascade.lift >= 0.1) {
+      f.push({ id: "error-cascade", engine: "stability", strength: 0.65,
+        ar: "لو غلطت في سؤال، احتمال تغلط في اللي بعده " + pctAr(M.stability.cascade.pWrongAfterWrong) + "، ولو جاوبت صح الاحتمال " + pctAr(M.stability.cascade.pWrongAfterRight) + " (" + M.stability.cascade.n + " انتقال). الغلطة بتجرّ غلطة، فالتوقف بعد الغلط ومراجعة السبب أنفع من التكميل.",
+        evidence: M.stability.cascade });
+    }
+
+    /* طول الجلسة */
+    if (M.correlations.sessionLength && M.correlations.sessionLength.r != null && M.correlations.sessionLength.r < 0) {
+      f.push({ id: "session-length", engine: "correlations", strength: 0.6,
+        ar: "كل ما الجلسة تطول، الدقة تنزل (ارتباط " + M.correlations.sessionLength.r + " على " + M.correlations.sessionLength.sessions + " جلسة). الجلسات القصيرة أنفع من الطويلة.",
+        evidence: M.correlations.sessionLength });
+    }
+
+    /* سؤال الحالة */
+    if (M.correlations.checkin && M.correlations.checkin.r != null) {
+      f.push({ id: "checkin-signal", engine: "correlations", strength: 0.55,
+        ar: "إجابة سؤال «حاسة نفسك إزاي» بتتمشى مع دقتها في نفس الجلسة (ارتباط " + M.correlations.checkin.r + " على " + M.correlations.checkin.sessions + " جلسة). لما تقول إنها زهقانة، فعلاً بتقل دقتها.",
+        evidence: M.correlations.checkin });
+    }
+
+    /* السرعة */
+    if (M.attention.fastShare != null && M.attention.fastShare >= 0.25) {
+      f.push({ id: "guessing", engine: "attention", strength: 0.5,
+        ar: pctAr(M.attention.fastShare) + " من إجاباتها بتاخد أقل من ٥ ثواني (" + M.attention.fastN + " سؤال). السرعة دي أقرب للتخمين، وبتخلي النسبة أقل من قدرتها الحقيقية.",
+        evidence: { fastShare: M.attention.fastShare, fastN: M.attention.fastN, timed: M.attention.timedAnswers } });
+    }
+
+    /* التوقف */
+    if (M.attention.abandonment.medianQuestionsAtAbandon != null && M.attention.abandonment.sessions >= 2) {
+      f.push({ id: "abandon-point", engine: "attention", strength: 0.5,
+        ar: "بنسيب الجلسة في نصها بعد حوالي " + Math.round(M.attention.abandonment.medianQuestionsAtAbandon) + " سؤال" +
+          (M.attention.abandonment.medianMinutesAtAbandon != null ? " (" + Math.round(M.attention.abandonment.medianMinutesAtAbandon) + " دقيقة)" : "") +
+          " في " + sessAr(M.attention.abandonment.sessions) + ". لو الجلسة اتقسمت على قد النقطة دي، هتخلص أكتر.",
+        evidence: M.attention.abandonment });
+    }
+
+    /* الخطر */
+    M.prediction.atRisk.forEach(function (s) {
+      f.push({ id: "risk-" + s.subjectId, engine: "prediction", strength: 0.75,
+        ar: s.name + " في خطر قبل الامتحان" + (s.daysToExam != null ? " (فاضل " + daysAr(s.daysToExam) + ")" : "") + ": " + s.reasons.join("، ") + ".",
+        evidence: { subjectId: s.subjectId, readiness: s.readiness, daysToExam: s.daysToExam, reasons: s.reasons } });
+    });
+
+    return f;
+  }
+
+  /* ---------- السلاسل والرسومات ---------- */
+  function buildSeries(D) {
+    var floor = D.floor;
+    function windowSeries(days) {
+      var from = dayStart(D.now) - (days - 1) * DAY;
+      var byDay = groupBy(D.answers.filter(function (a) { return a.at >= from; }), function (a) { return a.day; });
+      var out = [];
+      for (var i = 0; i < days; i++) {
+        var t = from + i * DAY, k = dayKey(t);
+        var arr = byDay.map[k] || [];
+        var acc = accuracyOf(arr);
+        out.push({ day: k, answers: acc.n, correct: acc.ok, accuracy: acc.n >= floor.dayPercent ? r2(acc.value) : null });
+      }
+      return out;
+    }
+    return { last7: windowSeries(7), last30: windowSeries(30) };
+  }
+
+  function buildTubes(D, progress) {
+    return progress.subjects.map(function (s) {
+      return {
+        subjectId: s.subjectId, name: s.name,
+        percent: s.accuracy == null ? null : Math.round(s.accuracy * 100),
+        filled: s.accuracy == null ? 0 : Math.max(0, Math.min(1, s.accuracy)),
+        label: s.accuracy == null ? "لسه" : Math.round(s.accuracy * 100) + "٪",
+        n: s.answered, shown: s.accuracy != null
+      };
+    });
+  }
+
+  /* ---------- التجميع ---------- */
+  function analyze(input, options) {
+    var D = normInput(input || {}, options || {});
+    var progress = engineProgress(D);
+    var comprehension = engineComprehension(D);
+    var attention = engineAttention(D);
+  "brain": "general",
+  "version": 1,
+  "intents": [
+    {
+      "id": "math_calc",
+      "category": "حساب",
+      "forms": [
+        {
+          "text": "احسب 240*0.17",
+          "dialect": "eg"
+        },
+        {
+          "text": "احسبلي 12 في 8",
+          "dialect": "eg"
+        },
+        {
+          "text": "كام 15 زايد 20",
+          "dialect": "eg"
+        },
+        {
+          "text": "الناتج كام",
+          "dialect": "eg"
+        },
+        {
+          "text": "احسب",
+          "dialect": "eg"
+        },
+        {
+          "text": "عملية حسابية",
+          "dialect": "msa"
+        },
+        {
+          "text": "احسب لي",
+          "dialect": "eg"
+        }
+      ],
+      "keywords": {
+        "احسب": 1.5,
+        "احسبلي": 1.5
+      },
+      "slots": [
+        {
+          "name": "expression",
+          "type": "text",
+          "ask": "اكتبلي العملية الحسابية، مثلاً 240*0.17 أو ١٢+٨."
+        }
+      ],
+      "replies": [
+        "{expression} = {result}"
+      ],
+      "priority": 5,
+      "brain": "general"
+    }
+  ]
+}

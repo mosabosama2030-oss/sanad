@@ -1,0 +1,510 @@
+{
+  "version": 1,
+  "kind": "context-rules",
+  "language": "ar-eg",
+  "note": "قواعد مرتبة: أول قاعدة شرطها يتحقق بتكسب. المحرك بيمشي عليها بالترتيب وبينفّذ action واحدة. الشرط بيتقيّم على الحالة قبل أي تعديل.",
+  "predicates": {
+    "marker_class": "فئة العلامة من markers.json، أو null",
+    "shape": "شكل الرسالة من ellipsis.json / references.json، أو null",
+    "has_last_intent": "state.last_intent_id != null",
+    "has_pending_slot": "state.pending_slot != null",
+    "gap_turns": "state.turn - state.last_intent_turn",
+    "last_question_kind": "slot | yesno | none (نوع آخر سؤال اتسأل للمستخدم)",
+    "last_reply_kind": "ANSWER | ASK_SLOT | CLARIFY | FALLBACK",
+    "value_fits_pending_slot": "القيمة في الرسالة نوعها يطابق نوع الـpending slot",
+    "has_value_in_message": "الرسالة فيها رقم/وقت/مبلغ يتاخد كقيمة",
+    "candidate_count": "عدد مرشحي الضمير بعد الفلترة: 0 | 1 | many",
+    "has_compute": "state.last_render فيه قيم محسوبة",
+    "topic_stack_not_empty": "state.topic_stack.size > 0",
+    "entities_not_empty": "state.entities.size > 0",
+    "prev_was_fragment": "الرسالة اللي فاتت كانت جزء (مفيش فيها فعل ولا أداة سؤال)",
+    "within_burst": "بين الرسالتين أقل من 90 ثانية",
+    "prev_was_question": "الرسالة اللي فاتت كانت سؤال كامل",
+    "slot_candidates": "عدد السلوتس الفاضية اللي نوعها يطابق القيمة في آخر intent: 0 | 1 | many",
+    "topic_slot_matches": "عدد سلوتس الموضوع الحالي اللي نوعها يطابق القيمة: 0 | 1 | many",
+    "is_fragment": "الرسالة الحالية جزء (قيمة أو اسم) مش سؤال كامل",
+    "demonstrative_standalone": "«ده/دي/دول» لوحدها أو قبلها أداة سؤال، مش بعد اسم",
+    "grace_pending": "فيه سؤال مؤجل مستني (pendingAskDueAt > now)",
+    "short_message": "الرسالة ٣ توكنات أو أقل",
+    "has_question_word": "الرسالة فيها أداة سؤال (كام/إيه/امتى/ليه/ازاي/فين) أو علامة استفهام"
+  },
+  "actions": {
+    "RESOLVE_LAST": "نكمّل على last_intent بنفس الـslots",
+    "FILL_AND_RESOLVE": "نحط القيمة في pending_slot ونكمّل",
+    "REASK_SLOT": "نسأل نفس الـslot تاني بنص slot.ask",
+    "REPAIR_SLOT": "نستبدل قيمة الـslot اللي في الرسالة ونعيد الحساب",
+    "REPEAT_LAST": "نرجّع state.last_reply_text زي ما هو",
+    "EXPLAIN_COMPUTE": "نوضّح الحساب من قيم last_render، ممنوع نضيف سبب من عندنا",
+    "EXPAND_DETAIL": "نوسّع نفس الإجابة بقيم الـslots",
+    "SIMPLIFY_LAST": "نعيد نفس المعنى بكلام أبسط",
+    "CONFIRM_LAST": "نأكد آخر إجابة",
+    "CLEAR_AND_ROUTE": "نمسح pending_slot و last_intent ونكمّل مطابقة عادي",
+    "POP_TOPIC": "نرجّع آخر موضوع من topic_stack ونحلّ عليه",
+    "ASK": "نسأل بس، من غير أي تخمين",
+    "PASS": "مش سياق: نكمّل الخط العادي",
+    "APPEND_BURST": "نضم الرسالة للـburst ونصنّف المجموع؛ من غير ما نجاوب على جزء ناقص",
+    "SET_TOPIC_AND_ASK": "نحط الموضوع الحالي ونسأل عن المطلوب منه",
+    "FILL_FROM_TOPIC": "نملأ السلوت الوحيد المطابق في الموضوع الحالي ونكمّل",
+    "ASK_IF_NO_INTENT": "بعد المطابقة: لو مفيش intent للكائن ده، سؤال صريح + MissLog (ممنوع رقم مخترع)",
+    "ASK_AFTER_GRACE": "نسأل بعد مهلة ٢٠٠٠ مللي؛ لو وصلت تكملة في المهلة نلغي السؤال ونضمها للـburst"
+  },
+  "rules": [
+    {
+      "id": "r00_burst_append",
+      "when": {
+        "prev_was_fragment": true,
+        "within_burst": true,
+        "is_fragment": true
+      },
+      "then": {
+        "action": "APPEND_BURST",
+        "note": "شغل مصعب: كلمة، رقم، وبعدها سؤال. بنضم قبل التصنيف"
+      }
+    },
+    {
+      "id": "r01_value_for_pending_slot",
+      "when": {
+        "has_pending_slot": true,
+        "value_fits_pending_slot": true
+      },
+      "then": {
+        "action": "FILL_AND_RESOLVE"
+      }
+    },
+    {
+      "id": "r01b_value_two_slots",
+      "when": {
+        "has_pending_slot": false,
+        "shape": [
+          "bare_number",
+          "bare_duration",
+          "bare_money"
+        ],
+        "slot_candidates": "many"
+      },
+      "then": {
+        "action": "ASK",
+        "ask": "الرقم ده بتاع إيه؟ الساعات ولا الفلوس؟",
+        "note": "اتنين سلوتس بنفس النوع = سؤال، مش أول واحد"
+      }
+    },
+    {
+      "id": "r02_pending_slot_wrong_value",
+      "when": {
+        "has_pending_slot": true,
+        "value_fits_pending_slot": false,
+        "shape": "value"
+      },
+      "then": {
+        "action": "REASK_SLOT",
+        "ask": "محتاج {slot_type}. قولي القيمة زي ما هي."
+      }
+    },
+    {
+      "id": "r03_new_question_during_slot",
+      "when": {
+        "has_pending_slot": true,
+        "value_fits_pending_slot": false,
+        "shape": "question"
+      },
+      "then": {
+        "action": "ANSWER_NEW_THEN_REASK",
+        "note": "سؤال جوابه سؤال: نجاوب الجديد ونرجّع نسأل الـslot في آخر الرد"
+      }
+    },
+    {
+      "id": "r04_no_context_at_all",
+      "when": {
+        "has_last_intent": false,
+        "marker_class": [
+          "additive",
+          "time",
+          "reason",
+          "detail",
+          "demonstrative",
+          "correct",
+          "clarify",
+          "confirm",
+          "same_again",
+          "return"
+        ]
+      },
+      "then": {
+        "action": "ASK",
+        "ask": "مفيش حاجة قبل كده أرد عليها. اسألني من الأول."
+      }
+    },
+    {
+      "id": "r05_stale_context",
+      "when": {
+        "has_last_intent": true,
+        "gap_turns": ">3"
+      },
+      "then": {
+        "action": "ASK",
+        "ask": "لسه بتكلمني عن {last_topic}؟ لو لأ، قولي السؤال من الأول."
+      }
+    },
+    {
+      "id": "r06_confirm_yesno",
+      "when": {
+        "marker_class": "confirm",
+        "last_question_kind": "yesno"
+      },
+      "then": {
+        "action": "CONFIRM_LAST"
+      }
+    },
+    {
+      "id": "r07_confirm_after_slot_ask",
+      "when": {
+        "marker_class": "confirm",
+        "last_question_kind": "slot"
+      },
+      "then": {
+        "action": "REASK_SLOT",
+        "note": "«أيوه» مش قيمة. ممنوع نفترض"
+      }
+    },
+    {
+      "id": "r08_confirm_nothing_asked",
+      "when": {
+        "marker_class": "confirm",
+        "last_question_kind": "none"
+      },
+      "then": {
+        "action": "PASS",
+        "note": "«تمام» لوحدها بعد إجابة = إقرار، مش سؤال. تروح للمطابقة العادية"
+      }
+    },
+    {
+      "id": "r09_correction_with_value",
+      "when": {
+        "marker_class": "correct",
+        "has_value_in_message": true
+      },
+      "then": {
+        "action": "REPAIR_SLOT"
+      }
+    },
+    {
+      "id": "r10_correction_no_value",
+      "when": {
+        "marker_class": "correct",
+        "has_value_in_message": false
+      },
+      "then": {
+        "action": "ASK",
+        "ask": "أصلّح إيه؟ قولي القيمة الصح."
+      }
+    },
+    {
+      "id": "r11_reason_with_compute",
+      "when": {
+        "marker_class": "reason",
+        "has_compute": true
+      },
+      "then": {
+        "action": "EXPLAIN_COMPUTE"
+      }
+    },
+    {
+      "id": "r12_reason_no_compute",
+      "when": {
+        "marker_class": "reason",
+        "has_compute": false
+      },
+      "then": {
+        "action": "ASK",
+        "ask": "مش عندي سبب متسجل للإجابة دي. تحب أقولك الحساب اللي عملته؟"
+      }
+    },
+    {
+      "id": "r13_clarify",
+      "when": {
+        "marker_class": "clarify",
+        "last_reply_kind": "ANSWER"
+      },
+      "then": {
+        "action": "SIMPLIFY_LAST"
+      }
+    },
+    {
+      "id": "r14_clarify_nothing",
+      "when": {
+        "marker_class": "clarify",
+        "last_reply_kind": [
+          "none",
+          "FALLBACK"
+        ]
+      },
+      "then": {
+        "action": "ASK",
+        "ask": "أوضّح إيه؟"
+      }
+    },
+    {
+      "id": "r15_repeat",
+      "when": {
+        "shape": "bare_repeat"
+      },
+      "then": {
+        "action": "REPEAT_LAST"
+      }
+    },
+    {
+      "id": "r16_detail",
+      "when": {
+        "marker_class": "detail"
+      },
+      "then": {
+        "action": "EXPAND_DETAIL"
+      }
+    },
+    {
+      "id": "r17_pronoun_one",
+      "when": {
+        "shape": "pronoun",
+        "candidate_count": "1"
+      },
+      "then": {
+        "action": "RESOLVE_LAST"
+      }
+    },
+    {
+      "id": "r18_pronoun_many",
+      "when": {
+        "shape": "pronoun",
+        "candidate_count": "many"
+      },
+      "then": {
+        "action": "ASK",
+        "ask": "تقصد {a} ولا {b}؟"
+      }
+    },
+    {
+      "id": "r19_pronoun_none",
+      "when": {
+        "shape": "pronoun",
+        "candidate_count": "0"
+      },
+      "then": {
+        "action": "ASK",
+        "ask": "تقصد إيه؟ مفيش حاجة قبل كده."
+      }
+    },
+    {
+      "id": "r20_topic_change",
+      "when": {
+        "marker_class": "topic_change"
+      },
+      "then": {
+        "action": "CLEAR_AND_ROUTE"
+      }
+    },
+    {
+      "id": "r21_return",
+      "when": {
+        "marker_class": "return",
+        "topic_stack_not_empty": true
+      },
+      "then": {
+        "action": "POP_TOPIC"
+      }
+    },
+    {
+      "id": "r22_return_empty",
+      "when": {
+        "marker_class": "return",
+        "topic_stack_not_empty": false
+      },
+      "then": {
+        "action": "ASK",
+        "ask": "أرجع لإيه؟ مفيش موضوع قديم محفوظ."
+      }
+    },
+    {
+      "id": "r23_bare_object",
+      "when": {
+        "shape": "bare_object_with_waw"
+      },
+      "then": {
+        "action": "CLEAR_AND_ROUTE",
+        "note": "الكائن الجديد بيتبعت للمطابقة من الأول"
+      }
+    },
+    {
+      "id": "r23a_softener",
+      "when": {
+        "marker_class": "softener"
+      },
+      "then": {
+        "action": "CLEAR_AND_ROUTE",
+        "note": "«طيب» وبعدها كلام = سؤال جديد. لو لوحدها، الحالة بتحتفظ بالسياق عادي"
+      }
+    },
+    {
+      "id": "r23a2_ack",
+      "when": {
+        "marker_class": "ack"
+      },
+      "then": {
+        "action": "PASS",
+        "note": "إقرار: يروح للمطابقة العادية"
+      }
+    },
+    {
+      "id": "r23b_fragment_noun",
+      "when": {
+        "shape": "fragment_noun"
+      },
+      "then": {
+        "action": "ASK_AFTER_GRACE",
+        "ask": "عايز تعرف إيه عن {noun}؟",
+        "delay_ms": 2000
+      }
+    },
+    {
+      "id": "r23c0_fragment_no_context",
+      "when": {
+        "shape": [
+          "fragment_value",
+          "bare_day",
+          "bare_distance"
+        ],
+        "has_last_intent": false
+      },
+      "then": {
+        "action": "ASK_AFTER_GRACE",
+        "ask": "ده بتاع إيه؟ مفيش موضوع قبل كده.",
+        "delay_ms": 2000
+      }
+    },
+    {
+      "id": "r23c_fragment_value_one",
+      "when": {
+        "shape": [
+          "fragment_value",
+          "bare_day",
+          "bare_distance"
+        ],
+        "topic_slot_matches": "1"
+      },
+      "then": {
+        "action": "FILL_FROM_TOPIC"
+      }
+    },
+    {
+      "id": "r23d_fragment_value_many",
+      "when": {
+        "shape": [
+          "fragment_value",
+          "bare_day",
+          "bare_distance"
+        ],
+        "topic_slot_matches": "many"
+      },
+      "then": {
+        "action": "ASK_AFTER_GRACE",
+        "ask": "القيمة دي بتاعة إيه؟",
+        "delay_ms": 2000
+      }
+    },
+    {
+      "id": "r23e_cost_item",
+      "when": {
+        "shape": "bare_cost_item"
+      },
+      "then": {
+        "action": "ASK_IF_NO_INTENT",
+        "ask": "مش عندي حساب لـ{item} لحد دلوقتي. عايز أحسبه إزاي؟"
+      }
+    },
+    {
+      "id": "r24_additive",
+      "when": {
+        "marker_class": "additive",
+        "has_last_intent": true
+      },
+      "then": {
+        "action": "RESOLVE_LAST"
+      }
+    },
+    {
+      "id": "r25_same_again",
+      "when": {
+        "marker_class": "same_again",
+        "has_last_intent": true
+      },
+      "then": {
+        "action": "REPEAT_LAST"
+      }
+    },
+    {
+      "id": "r26_time_follow",
+      "when": {
+        "marker_class": "time",
+        "has_last_intent": true
+      },
+      "then": {
+        "action": "RESOLVE_LAST"
+      }
+    },
+    {
+      "id": "r27_demonstrative",
+      "when": {
+        "marker_class": "demonstrative",
+        "has_last_intent": true,
+        "demonstrative_standalone": true,
+        "has_question_word": true
+      },
+      "then": {
+        "action": "RESOLVE_LAST"
+      }
+    },
+    {
+      "id": "r28_filler",
+      "when": {
+        "marker_class": "filler"
+      },
+      "then": {
+        "action": "PASS"
+      }
+    },
+    {
+      "id": "r29_default",
+      "when": {
+        "always": true
+      },
+      "then": {
+        "action": "PASS"
+      }
+    }
+  ],
+  "ask_rules": {
+    "note": "القواعد اللي بتخلّي سند يسأل بدل ما يحلّ. دي اللي هيحكم عليها مصعب.",
+    "rules": [
+      "مفيش last_intent: ممنوع نحلّ علامة على سياق مش موجود.",
+      "فجوة أكبر من 3 تيرنات: نسأل قبل ما نرجّع لموضوع قديم.",
+      "الضمير عليه أكتر من مرشح: نسأل باسم المرشحين.",
+      "تصحيح من غير قيمة جديدة: نسأل عن القيمة الصح.",
+      "تأكيد على سؤال slot: نعيد السؤال، ممنوع نفترض القيمة.",
+      "سبب على إجابة مش محسوبة: ممنوع نخترع سبب.",
+      "قيمة نوعها مش نوع الـslot: نعيد السؤال، ممنوع نعيد تفسير الرقم.",
+      "أي حل بثقة أقل من CLARIFY_MIN (0.55): الحاكم يحوّلها سؤال."
+    ]
+  },
+  "state_contract": {
+    "note": "الحقول اللي القواعد دي محتاجاها في DialogueState. الموجود دلوقتي: lastIntentId, lastTopic, pendingSlot, slots, lastReplyText, lastRender.",
+    "needs_added": [
+      "turn: Int — يزيد مع كل رسالة مستخدم",
+      "lastIntentTurn: Int — تيرن آخر intent اتجاوب",
+      "lastQuestionKind: String? — slot | yesno | none",
+      "pendingSlotAsk: String? — نص السؤال اللي اتسأل، عشان نعيده زي ما هو",
+      "entities: MutableList<Entity(name, gender, turn, source)> — من كلامه ومن الردود",
+      "lastAnswerSubject: String? — موضوع آخر إجابة",
+      "topicStack: MutableList<TopicFrame(intentId, slots, turn)> — للتغيير والرجوع",
+      "pendingAsk: String? وpendingAskDueAt: Long — سؤال شظية مؤجل ٢ ثانية، بيتلغي لو وصل تكملة"
+    ]
+  }
+}

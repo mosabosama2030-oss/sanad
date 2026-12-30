@@ -60,6 +60,18 @@ android {
     buildFeatures {
         compose = true
     }
+    // A failing test has to say what it is. Without this Gradle prints a file and a line number and
+    // swallows the assertion message and every println, so each red build costs a round of guessing.
+    // The load test also prints its numbers here, which is the only place they become visible.
+    testOptions {
+        unitTests.all {
+            it.testLogging {
+                showStandardStreams = true
+                exceptionFormat = "full"
+                events("passed", "failed", "skipped")
+            }
+        }
+    }
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -86,14 +98,6 @@ ksp {
     // Record every schema version. Without this the store ships at version 1 with nothing written
     // down, and no future migration can be tested against what people actually have on their phones.
     arg("room.schemaLocation", "$projectDir/schemas")
-}
-
-// The load test prints its numbers; without this they stay inside the report and nobody sees them.
-tasks.withType<Test>().configureEach {
-    testLogging {
-        showStandardStreams = true
-        events("passed", "failed", "skipped")
-    }
 }
 
 dependencies {

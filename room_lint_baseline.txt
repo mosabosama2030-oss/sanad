@@ -1,1 +1,17 @@
-
+FAIL L3 app/src/main/java/io/shubham0204/smollmandroid/ui/screens/process_text/ProcessTextViewModel.kt :: BuiltInAction.saveAsNewChat() makes 3 writes with no transaction — a crash part-way leaves the store inconsistent
+FAIL L3 app/src/main/java/io/shubham0204/smollmandroid/ui/screens/chat/ChatScreenViewModel.kt :: ChatScreenUIEvent.sendUserQuery() makes 5 writes with no transaction — a crash part-way leaves the store inconsistent
+FAIL L3 app/src/main/java/io/shubham0204/smollmandroid/ui/screens/chat/ChatScreenViewModel.kt :: ChatScreenUIEvent.deleteChat() makes 2 writes with no transaction — a crash part-way leaves the store inconsistent
+FAIL L3 app/src/main/java/io/shubham0204/smollmandroid/data/AppDB.kt :: AppRoomDatabase.deleteModel() makes 2 writes with no transaction — a crash part-way leaves the store inconsistent
+FAIL L3 app/src/main/java/io/shubham0204/smollmandroid/data/AppDB.kt :: AppRoomDatabase.deleteFolder() makes 2 writes with no transaction — a crash part-way leaves the store inconsistent
+FAIL L3 app/src/main/java/io/shubham0204/smollmandroid/data/AppDB.kt :: AppRoomDatabase.deleteFolderWithChats() makes 2 writes with no transaction — a crash part-way leaves the store inconsistent
+FAIL L1 app/src/main/java/io/shubham0204/smollmandroid/data/MessagesDB.kt :: getMessages filters ChatMessage.chatId and no index starts with chatId — full table scan
+FAIL L1 app/src/main/java/io/shubham0204/smollmandroid/data/MessagesDB.kt :: getMessagesForModel filters ChatMessage.chatId and no index starts with chatId — full table scan
+FAIL L2 app/src/main/java/io/shubham0204/smollmandroid/data/MessagesDB.kt :: getAllMessages reads all of ChatMessage with no WHERE and no LIMIT — whole table into memory
+FAIL L1 app/src/main/java/io/shubham0204/smollmandroid/data/MessagesDB.kt :: deleteMessages filters ChatMessage.chatId and no index starts with chatId — full table scan
+FAIL L5 app/src/main/java/io/shubham0204/smollmandroid/data/MessagesDB.kt :: insertMessage() inserts ChatMessage and returns Unit; messageId, messageUid elsewhere must point at the row it just wrote, and nothing hands back its id
+WARN L5 app/src/main/java/io/shubham0204/smollmandroid/data/MessagesDB.kt :: insertMessages() inserts ChatMessage and returns Unit; messageId, messageUid elsewhere must point at the row it just wrote, and nothing hands back its id
+WARN L1 app/src/main/java/io/shubham0204/smollmandroid/data/ChatsDB.kt :: getChats sorts by Chat.dateUsed with no index that leads there — TEMP B-TREE sort
+WARN L1 app/src/main/java/io/shubham0204/smollmandroid/data/ChatsDB.kt :: getRecentlyUsedChat sorts by Chat.dateUsed with no index that leads there — TEMP B-TREE sort
+FAIL L1 app/src/main/java/io/shubham0204/smollmandroid/data/ChatsDB.kt :: deleteChatsInFolder filters Chat.folderId and no index starts with folderId — full table scan
+FAIL L1 app/src/main/java/io/shubham0204/smollmandroid/data/ChatsDB.kt :: getChatsForFolder filters Chat.folderId and no index starts with folderId — full table scan
+FAIL L3 app/src/main/java/io/shubham0204/smollmandroid/services/ImportExportChatService.kt :: ImportExportChatService.import() makes 2 writes with no transaction — a crash part-way leaves the store inconsistent

@@ -48,6 +48,10 @@ data class ChatMessage(
      * so its time is unknown. Nothing invents a time for those: an unknown date is honest, a made-up
      * one is a lie the memory store would repeat back to him later.
      */
+    // Field order is load-bearing: ALTER TABLE ADD COLUMN appends, so a database migrated from
+    // version 3 holds its columns in v3's order followed by createdAt and then uid. That matches
+    // this declaration only while these two stay last. Reorder them and the migration breaks on
+    // his phone and not in the build.
     @ColumnInfo(defaultValue = "0")
     var createdAt: Long = 0L,
     /**

@@ -794,7 +794,14 @@ class ChatScreenViewModel(
 
     private fun deleteMessage(messageId: Long) {
         renderedMessageCache.remove(messageId)
+        // The uid is read before the row goes. Memory keeps segments, tags, mentions and any
+        // summary that quoted this message, all keyed by that uid; without this call the chat says
+        // the message is gone and the memory still holds every word of it.
+        val uid = appDB.messageUid(messageId)
         appDB.deleteMessage(messageId)
+        if (uid != null) {
+            viewModelScope.launch(Dispatchers.IO) { MemoryBridge.onMessageDeleted(uid) }
+        }
     }
 
     private val sanadEngine by lazy { SanadEngine(context) }

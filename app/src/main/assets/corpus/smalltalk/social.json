@@ -1,0 +1,279 @@
+{
+  "brain": "smalltalk",
+  "version": 1,
+  "intents": [
+    {
+      "id": "thanks",
+      "category": "تحية",
+      "forms": [
+        {
+          "text": "شكرا",
+          "dialect": "msa"
+        },
+        {
+          "text": "متشكر",
+          "dialect": "eg"
+        },
+        {
+          "text": "تسلم",
+          "dialect": "eg"
+        },
+        {
+          "text": "تسلم ايدك",
+          "dialect": "eg"
+        },
+        {
+          "text": "شكرا جدا",
+          "dialect": "eg"
+        },
+        {
+          "text": "الف شكر",
+          "dialect": "eg"
+        },
+        {
+          "text": "ميرسي",
+          "dialect": "eg"
+        }
+      ],
+      "keywords": {
+        "متشكر": 2.0,
+        "شكرا": 2.0,
+        "تسلم": 1.5,
+        "ميرسي": 1.5
+      },
+      "replies": [
+        "العفو، ده واجبي.",
+        "ولا يهمك.",
+        "تحت أمرك في أي وقت."
+      ],
+      "brain": "smalltalk"
+    },
+    {
+      "id": "goodbye",
+      "category": "تحية",
+      "forms": [
+        {
+          "text": "سلام",
+          "dialect": "eg"
+        },
+        {
+          "text": "باي",
+          "dialect": "eg"
+        },
+        {
+          "text": "مع السلامة",
+          "dialect": "msa"
+        },
+        {
+          "text": "اشوفك بعدين",
+          "dialect": "eg"
+        },
+        {
+          "text": "أشوفك بعدين",
+          "dialect": "msa"
+        },
+        {
+          "text": "انا ماشي",
+          "dialect": "eg"
+        }
+      ],
+      "replies": [
+        "مع السلامة.",
+        "أشوفك على خير."
+      ],
+      "brain": "smalltalk"
+    },
+    {
+      "id": "joke",
+      "category": "كلام عادي",
+      "forms": [
+        {
+          "text": "قولي نكتة",
+          "dialect": "eg"
+        },
+        {
+          "text": "نكتة",
+          "dialect": "eg"
+        },
+        {
+          "text": "عندك نكتة",
+          "dialect": "eg"
+        },
+        {
+          "text": "ضحكني",
+          "dialect": "eg"
+        },
+        {
+          "text": "قول نكتة مصرية",
+          "dialect": "eg"
+        }
+      ],
+      "keywords": {
+        "نكته": 2.0,
+        "ضحكني": 1.5
+      },
+      "replies": [
+        "واحد صاحي الصبح بدري قال: أنا هبدأ يومي بنشاط. نام تاني.",
+        "واحد راح للدكتور قاله: كل ما آكل بيوجعني سني. قاله: متاكلش.",
+        "مرة واحد بيقول لمراته: أنا حاسس إني بقيت حكيم. قالتله: طيب قوم هات عيش."
+      ],
+      "brain": "smalltalk"
+    },
+    {
+      "id": "compliment_reply",
+      "category": "كلام عادي",
+      "forms": [
+        {
+          "text": "انت شاطر",
+          "dialect": "eg"
+        },
+        {
+          "text": "برافو عليك",
+          "dialect": "eg"
+        },
+        {
+          "text": "تمام كده",
+          "dialect": "eg"
+        },
+        {
+          "text": "جميل",
+          "dialect": "eg"
+        }
+      ],
+      "keywords": {
+        "شاطر": 1.0,
+        "برافو": 1.5
+      },
+      "replies": [
+        "تسلم.",
+        "ربنا يكرمك، تحت أمرك."
+      ],
+      "brain": "smalltalk"
+    },
+    {
+      "id": "apology",
+      "category": "كلام عادي",
+      "forms": [
+        {
+          "text": "اسف",
+          "dialect": "eg"
+        },
+        {
+          "text": "آسف",
+          "dialect": "msa"
+        },
+        {
+          "text": "معلش",
+          "dialect": "eg"
+        },
+        {
+          "text": "أنا آسف",
+          "dialect": "msa"
+        }
+      ],
+      "replies": [
+        "ولا يهمك.",
+        "مفيش مشكلة."
+      ],
+      "keywords": {
+        "معلش": 2.0,
+        "اسف": 2.0,
+        "آسف": 2.0
+      },
+      "brain": "smalltalk"
+    },
+    {
+      "id": "repeat_last",
+      "category": "كلام عادي",
+      "forms": [
+        {
+          "text": "قول تاني",
+          "dialect": "eg"
+        },
+        {
+          "text": "كرر",
+          "dialect": "eg"
+        },
+        {
+          "text": "مسمعتش",
+          "dialect": "eg"
+        },
+        {
+          "text": "اعد الرد",
+          "dialect": "msa"
+        }
+      ],
+      "keywords": {
+        "كرر": 1.5,
+        "تاني": 1.0
+      },
+      "replies": [
+        "الرد اللي فات: {last_reply}"
+      ],
+      "brain": "smalltalk"
+    },
+    {
+      "id": "stop_chat",
+      "category": "كلام عادي",
+      "forms": [
+        {
+          "text": "بس كفاية",
+          "dialect": "eg"
+        },
+        {
+          "text": "كفاية",
+          "dialect": "eg"
+        },
+        {
+          "text": "اسكت",
+          "dialect": "eg"
+        },
+        {
+          "text": "توقف",
+          "dialect": "msa"
+        },
+        {
+          "text": "كفاية كده",
+          "dialect": "eg"
+        },
+        {
+          "text": "خلاص كفاية",
+          "dialect": "eg"
+        }
+      ],
+      "replies": [
+        "تمام، تحت أمرك لو رجعت."
+      ],
+      "keywords": {
+        "كفايه": 2.0,
+        "كفاية": 2.0,
+        "بس": 1.0,
+        "اسكت": 2.0
+      },
+      "brain": "smalltalk"
+    },
+    {
+      "id": "thanks_polite",
+      "category": "كلام عادي",
+      "forms": [
+        {
+          "text": "ربنا يكرمك",
+          "dialect": "eg"
+        },
+        {
+          "text": "جزاك الله خير",
+          "dialect": "msa"
+        },
+        {
+          "text": "الله يكرمك",
+          "dialect": "eg"
+        }
+      ],
+      "replies": [
+        "وإياك.",
+        "ربنا يخليك."
+      ],
+      "brain": "smalltalk"
+    }
+  ]
+}

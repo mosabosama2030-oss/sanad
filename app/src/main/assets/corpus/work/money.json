@@ -1,0 +1,399 @@
+{
+  "brain": "work",
+  "version": 1,
+  "intents": [
+    {
+      "id": "daily_pay",
+      "category": "فلوس",
+      "forms": [
+        {
+          "text": "أجر اليوم كام",
+          "dialect": "eg"
+        },
+        {
+          "text": "هقبض كام النهاردة",
+          "dialect": "eg"
+        },
+        {
+          "text": "فلوس اليوم",
+          "dialect": "eg"
+        },
+        {
+          "text": "احسب أجر اليوم",
+          "dialect": "eg"
+        },
+        {
+          "text": "كم أجر اليوم",
+          "dialect": "msa"
+        }
+      ],
+      "keywords": {
+        "اجر": 3.0,
+        "هقبض": 2.0,
+        "فلوس": 1.5,
+        "اليوم": 1.0
+      },
+      "slots": [
+        {
+          "name": "hours",
+          "type": "number",
+          "ask": "اشتغلت كام ساعة؟"
+        },
+        {
+          "name": "rate",
+          "type": "number",
+          "ask": "سعر الساعة كام؟"
+        }
+      ],
+      "compute": "pay_hours_rate",
+      "replies": [
+        "{hours} ساعة × {rate} = {total}."
+      ],
+      "priority": 2,
+      "brain": "work"
+    },
+    {
+      "id": "overtime_pay",
+      "category": "فلوس",
+      "forms": [
+        {
+          "text": "احسب الأوفر تايم",
+          "dialect": "eg"
+        },
+        {
+          "text": "الأوفر تايم بكام",
+          "dialect": "eg"
+        },
+        {
+          "text": "ساعات إضافية حساب",
+          "dialect": "eg"
+        },
+        {
+          "text": "احسب الإضافي",
+          "dialect": "msa"
+        }
+      ],
+      "keywords": {
+        "اوفر": 3.0,
+        "اوفر تايم": 3.0,
+        "اضافي": 3.0,
+        "إضافي": 3.0,
+        "الاوفر": 3.0,
+        "تايم": 2.0,
+        "مضاعف": 2.0
+      },
+      "slots": [
+        {
+          "name": "hours",
+          "type": "number",
+          "ask": "كام ساعة إضافي؟"
+        },
+        {
+          "name": "rate",
+          "type": "number",
+          "ask": "سعر الساعة العادي كام؟"
+        },
+        {
+          "name": "multiplier",
+          "type": "number",
+          "ask": "المضاعف عندكم كام؟ (مثلاً 1.5 أو 2) أنا بضرب بس ومش بفترض سياسة."
+        }
+      ],
+      "compute": "overtime",
+      "replies": [
+        "{hours} ساعة × {rate} × {multiplier} = {total}."
+      ],
+      "priority": 2,
+      "brain": "work"
+    },
+    {
+      "id": "monthly_pay",
+      "category": "فلوس",
+      "forms": [
+        {
+          "text": "راتب الشهر كام",
+          "dialect": "eg"
+        },
+        {
+          "text": "هقبض كام في الشهر",
+          "dialect": "eg"
+        },
+        {
+          "text": "احسب مرتب الشهر",
+          "dialect": "eg"
+        },
+        {
+          "text": "كم الراتب الشهري",
+          "dialect": "msa"
+        }
+      ],
+      "keywords": {
+        "راتب": 2.0,
+        "مرتب": 3.0,
+        "الشهر": 0.5,
+        "مرتبي": 3.0,
+        "شهري": 3.0
+      },
+      "slots": [
+        {
+          "name": "days",
+          "type": "number",
+          "ask": "بتشتغل كام يوم في الشهر؟"
+        },
+        {
+          "name": "hours",
+          "type": "number",
+          "ask": "الشيفت كام ساعة؟"
+        },
+        {
+          "name": "rate",
+          "type": "number",
+          "ask": "سعر الساعة كام؟"
+        }
+      ],
+      "compute": "monthly",
+      "replies": [
+        "{days} يوم × {hours} ساعة × {rate} = {total} في الشهر."
+      ],
+      "brain": "work"
+    },
+    {
+      "id": "hourly_rate",
+      "category": "فلوس",
+      "forms": [
+        {
+          "text": "سعر الساعة كام",
+          "dialect": "eg"
+        },
+        {
+          "text": "الساعة بتتحسب بكام",
+          "dialect": "eg"
+        },
+        {
+          "text": "احسب سعر الساعة",
+          "dialect": "eg"
+        },
+        {
+          "text": "كم أجر الساعة",
+          "dialect": "msa"
+        }
+      ],
+      "keywords": {
+        "سعر": 1.0,
+        "الساعه": 1.5
+      },
+      "slots": [
+        {
+          "name": "total",
+          "type": "number",
+          "ask": "المبلغ الإجمالي كام؟"
+        },
+        {
+          "name": "hours",
+          "type": "number",
+          "ask": "على كام ساعة؟"
+        }
+      ],
+      "compute": "rate_from_total",
+      "replies": [
+        "{total} ÷ {hours} ساعة = {result} للساعة."
+      ],
+      "brain": "work"
+    },
+    {
+      "id": "percent_of",
+      "category": "حساب",
+      "forms": [
+        {
+          "text": "النسبة المئوية",
+          "dialect": "msa"
+        },
+        {
+          "text": "كام في المية من المبلغ",
+          "dialect": "eg"
+        },
+        {
+          "text": "احسب نسبة",
+          "dialect": "eg"
+        },
+        {
+          "text": "١٠٪ من ٥٠٠ كام",
+          "dialect": "eg"
+        },
+        {
+          "text": "احسب النسبة من المبلغ",
+          "dialect": "eg"
+        }
+      ],
+      "keywords": {
+        "نسبه": 3.0,
+        "نسبة": 3.0,
+        "الميه": 2.0,
+        "المئويه": 3.0,
+        "المئوية": 3.0
+      },
+      "slots": [
+        {
+          "name": "percent",
+          "type": "number",
+          "ask": "النسبة كام في المية؟"
+        },
+        {
+          "name": "amount",
+          "type": "number",
+          "ask": "المبلغ كام؟"
+        }
+      ],
+      "compute": "percent",
+      "replies": [
+        "{percent}٪ من {amount} = {result}."
+      ],
+      "not_forms": [
+        "حول",
+        "دولار",
+        "جنيه"
+      ],
+      "brain": "work",
+      "priority": 3
+    },
+    {
+      "id": "commission_calc",
+      "category": "فلوس",
+      "forms": [
+        {
+          "text": "احسب العمولة",
+          "dialect": "eg"
+        },
+        {
+          "text": "الكوميشن كام",
+          "dialect": "eg"
+        },
+        {
+          "text": "عمولتي كام",
+          "dialect": "eg"
+        },
+        {
+          "text": "حساب النسبة من المبيعات",
+          "dialect": "msa"
+        }
+      ],
+      "keywords": {
+        "عموله": 3.0,
+        "كوميشن": 2.0,
+        "مبيعات": 1.0,
+        "عمولتي": 3.0
+      },
+      "slots": [
+        {
+          "name": "sales",
+          "type": "number",
+          "ask": "المبيعات كام؟"
+        },
+        {
+          "name": "percent",
+          "type": "number",
+          "ask": "نسبة العمولة كام في المية؟"
+        }
+      ],
+      "compute": "percent",
+      "replies": [
+        "عمولة {percent}٪ على {sales} = {result}."
+      ],
+      "brain": "work"
+    },
+    {
+      "id": "split_bill",
+      "category": "فلوس",
+      "forms": [
+        {
+          "text": "قسمة الحساب",
+          "dialect": "eg"
+        },
+        {
+          "text": "نقسم الفاتورة على كام واحد",
+          "dialect": "eg"
+        },
+        {
+          "text": "كل واحد عليه كام",
+          "dialect": "eg"
+        },
+        {
+          "text": "اقسم المبلغ",
+          "dialect": "msa"
+        }
+      ],
+      "keywords": {
+        "قسمه": 1.5,
+        "نقسم": 1.5,
+        "فاتوره": 1.5,
+        "اقسم": 1.5
+      },
+      "slots": [
+        {
+          "name": "total",
+          "type": "number",
+          "ask": "المبلغ الإجمالي كام؟"
+        },
+        {
+          "name": "people",
+          "type": "number",
+          "ask": "على كام واحد؟"
+        }
+      ],
+      "compute": "split",
+      "replies": [
+        "{total} ÷ {people} = {result} للفرد."
+      ],
+      "brain": "work"
+    },
+    {
+      "id": "late_deduction",
+      "category": "فلوس",
+      "forms": [
+        {
+          "text": "اتأخرت ساعة يتخصم كام",
+          "dialect": "eg"
+        },
+        {
+          "text": "خصم التأخير",
+          "dialect": "eg"
+        },
+        {
+          "text": "احسب خصم الغياب",
+          "dialect": "eg"
+        },
+        {
+          "text": "حساب التأخير",
+          "dialect": "msa"
+        }
+      ],
+      "keywords": {
+        "تاخير": 2.0,
+        "تأخير": 2.0,
+        "خصم": 2.0
+      },
+      "slots": [
+        {
+          "name": "hours",
+          "type": "number",
+          "ask": "اتأخرت كام ساعة؟"
+        },
+        {
+          "name": "rate",
+          "type": "number",
+          "ask": "سعر الساعة كام؟"
+        },
+        {
+          "name": "multiplier",
+          "type": "number",
+          "ask": "الخصم بمضاعف كام؟ (مثلاً 1 أو 1.5) أنا بضرب بس."
+        }
+      ],
+      "compute": "overtime",
+      "replies": [
+        "{hours} ساعة × {rate} × {multiplier} = خصم {total}."
+      ],
+      "brain": "work"
+    }
+  ]
+}

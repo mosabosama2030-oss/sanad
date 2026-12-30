@@ -30,12 +30,12 @@ REFERENCED = {"ChatMessage": ("messageId", "messageUid"), "segment": ("segmentId
 # Functions that are only ever called from inside a caller's transaction, checked by reading the call
 # sites rather than assumed. Keyed by path and function name; an entry that no longer matches a
 # finding is itself an error, so this list cannot quietly rot.
-INHERITS_TRANSACTION = {
-    ("app/src/main/java/io/shubham0204/smollmandroid/memory/Entities.kt", "resolve"):
-        "called only from Capture.captureIn, which runs inside store.transaction (Capture.kt:63, :111)",
-}
+INHERITS_TRANSACTION = {}
 
 FINDINGS = []
+
+# which documented exceptions actually matched a finding this run
+MATCHED_EXCEPTIONS = set()
 
 
 def add(level, code, path, line, msg):
@@ -250,6 +250,8 @@ def check_file(path, text, entities, queries, classes):
                 or re.search(r"\btransaction\s*[({]", fn)
                 or "@Transaction" in text[max(0, base + fm.start() - 120):base + fm.start()]
             )
+            if (path, fm.group(1)) in INHERITS_TRANSACTION:
+                MATCHED_EXCEPTIONS.add((path, fm.group(1)))
             if writes >= 2 and not has_tx and (path, fm.group(1)) not in INHERITS_TRANSACTION:
                 # A private helper inherits its caller's transaction: the memory package pairs
                 # `fun x() = store.transaction { xIn() }` with `private fun xIn()`. That is a real
@@ -264,6 +266,19 @@ def check_file(path, text, entities, queries, classes):
                 add("WARN" if is_private else "FAIL", "L3", path, base and line_of(text, base + fm.start()) or 0,
                     f"{cm.group(1)}.{fm.group(1)}() makes {writes} writes with no transaction —"
                     f" a crash part-way leaves the store inconsistent")
+
+
+def check_stale_exceptions(matched):
+    """An exception that no longer matches anything is a hole someone forgot to close."""
+    for key, reason in INHERITS_TRANSACTION.items():
+        if key not in matched:
+            add(
+                "FAIL",
+                "L3",
+                key[0],
+                0,
+                f"stale exception for {key[1]}(): the entry is still here but nothing matches it any more",
+            )
 
 
 def main():
@@ -294,6 +309,8 @@ def main():
             add("FAIL", "L4", f, line_of(t, t.index("fallbackToDestructiveMigration")),
                 "destructive migration — an upgrade silently wipes his data")
         check_file(f, t, entities, queries, texts)
+
+    check_stale_exceptions(MATCHED_EXCEPTIONS)
 
     for e in entities:
         if not e["pk"]:

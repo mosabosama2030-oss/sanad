@@ -50,7 +50,12 @@
         "بعد بكرة يوم ايه؟",
         "فاضل كام يوم في الشهر؟"
       ],
-      "compute": "date_tomorrow"
+      "compute": "date_tomorrow",
+      "not_forms": [
+        "النهارده",
+        "النهاردة",
+        "دلوقتي"
+      ]
     },
     {
       "id": "date_day_after_tomorrow",
@@ -93,7 +98,12 @@
         "بكرة يوم ايه؟",
         "فاضل كام يوم في الشهر؟"
       ],
-      "compute": "date_after_tomorrow"
+      "compute": "date_after_tomorrow",
+      "not_forms": [
+        "النهارده",
+        "النهاردة",
+        "دلوقتي"
+      ]
     },
     {
       "id": "date_after_days",
@@ -298,6 +308,9 @@
       "forms": [
         {
           "text": "الشهر ده اسمه ايه"
+        },
+        {
+          "text": "احنا في شهر كام"
         },
         {
           "text": "اسم الشهر الحالي"

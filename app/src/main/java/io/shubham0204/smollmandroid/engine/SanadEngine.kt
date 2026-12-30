@@ -107,7 +107,11 @@ class SanadEngine(
 
     fun respond(text: String, state: DialogueState = DialogueState(), now: LocalDateTime = LocalDateTime.now()): Answer {
         val trace = ArrayList<TraceStep>()
-        val norm = ArabicText.normalise(text)
+        // «الشيفت» then «8 ساعات» then «هخلص امتى؟» is one idea sent in three messages. When the
+        // burst rule fires, the messages are joined and the sum is what gets classified, so a
+        // partial part is never answered on its own.
+        var effText = text
+        var norm = ArabicText.normalise(effText)
         trace.add(TraceStep("normalise", norm))
         if (norm.isEmpty()) {
             val (reply, _) = fallback(state, trace, "empty")
@@ -149,7 +153,12 @@ class SanadEngine(
             cs.prevWasFragment = cs.lastText?.let { contextRules.looksFragment(it) } ?: false
             cs.prevWasQuestion = cs.lastText?.let { contextRules.looksQuestion(it) } ?: false
             cs.lastText = text
-            val decision = contextRules.decide(text, cs, now.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli())
+            val nowMs = now.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            // The burst window is the gap between his messages, so it is measured against the last
+            // one rather than assumed: two messages a minute apart are one idea, ten apart are two.
+            cs.given["within_burst"] = cs.lastMessageAtMs > 0L && (nowMs - cs.lastMessageAtMs) <= BURST_WINDOW_MS
+            val decision = contextRules.decide(text, cs, nowMs)
+            cs.lastMessageAtMs = nowMs
             trace.add(TraceStep("context", "${decision.action.name} ${decision.ruleId}"))
 
             val askText = decision.ask ?: "وضّحلي أكتر؟"
@@ -171,12 +180,18 @@ class SanadEngine(
                     val pinned = id?.let { i -> domains.firstNotNullOfOrNull { d -> d.intents.firstOrNull { it.id == i }?.let { d to it } } }
                     if (pinned != null) {
                         trace.add(TraceStep("context", "pinned ${pinned.second.id}"))
-                        val (reply, _) = within(pinned.first.corpus, pinned.first, MatchResult(pinned.second, 1.0, "context"), text, state, norm, now, trace)
+                        val (reply, _) = within(pinned.first.corpus, pinned.first, MatchResult(pinned.second, 1.0, "context"), effText, state, norm, now, trace)
                         // The governor runs on this path too: a pinned answer is still an answer,
                         // and an unfilled {slot} here is the same defect it is anywhere else.
                         val governed = verifyAndGovern(pinned.first.corpus, reply, text, state, trace)
                         return Answer(governed, pinned.first.name, governed.intentId, trace)
                     }
+                }
+                CtxAction.APPEND_BURST -> {
+                    val joined = ((cs.lastText ?: "") + " " + text).trim()
+                    effText = joined
+                    norm = ArabicText.normalise(joined)
+                    trace.add(TraceStep("burst", "joined: $norm"))
                 }
                 CtxAction.CLEAR_AND_ROUTE -> {
                     state.pendingSlot = null
@@ -189,7 +204,7 @@ class SanadEngine(
 
         // ---- stage 1: which domain
         val domainScores =
-            domains.map { d -> Triple(d, match(d.corpus, text, state), d.name) }
+            domains.map { d -> Triple(d, match(d.corpus, effText, state), d.name) }
                 .sortedWith(compareByDescending<Triple<Domain, MatchResult, String>> { it.second.score }.thenBy { it.third })
         val (domain, domainMatch, _) = domainScores.first()
         val second = if (domainScores.size > 1) domainScores[1].second.score else 0.0
@@ -244,7 +259,7 @@ class SanadEngine(
         }
 
         val (reply, _) = within(corpus, domain, chosenMatch, text, state, norm, now, trace)
-        val governed = verifyAndGovern(corpus, reply, text, state, trace)
+        val governed = verifyAndGovern(corpus, reply, effText, state, trace)
         return Answer(governed, domain.name, topicName, trace)
     }
 
@@ -316,6 +331,11 @@ class SanadEngine(
 
         contextIntent(state, norm, corpus)?.let { return MatchResult(it, 0.9, "context") }
 
+        // «2 العصر» on its own is how a person answers «بدأت الساعة كام؟», and it is the form the
+        // app itself offers as an example. A value for the slot we just asked for continues the
+        // intent that asked, whether or not the message carries a follow-up word.
+        pendingSlotIntent(text, state, corpus)?.let { return MatchResult(it, 0.9, "pending") }
+
         val cands = ArrayList<Candidate>()
         for (id in known) {
             val intent = corpus.byId.getValue(id)
@@ -370,6 +390,20 @@ class SanadEngine(
         }
         return minOf(1.0, best + minOf(0.30, kwHit * 0.10))
     }
+
+    /** The intent whose pending slot this message fills, if that is what it is. */
+    private fun pendingSlotIntent(text: String, state: DialogueState, corpus: Corpus): Intent? {
+        val pendingId = state.lastIntentId ?: return null
+        val pendingName = state.pendingSlot ?: return null
+        val intent = corpus.byId[pendingId] ?: return null
+        val slot = intent.def.slots.firstOrNull { it.name == pendingName } ?: return null
+        val value = extractSlotsFor(intent, text, slot.name)
+        return if (value != null) intent else null
+    }
+
+    /** What the last message would put in one named slot, or null. */
+    private fun extractSlotsFor(intent: Intent, text: String, slotName: String): Any? =
+        extractSlots(text, intent)[slotName]
 
     private val FOLLOW_UPS = setOf("وكمان", "كمان", "بعدين", "امتي", "ليه", "ازاي", "طيب", "تمام", "ماشي", "وكمان")
 
@@ -524,10 +558,12 @@ class SanadEngine(
         // «8 ساعات» is a length, not a clock time. Letting the time parser take the 8 there filled
         // the start slot with 8:00 and left the hours slot empty, so the engine asked for the hours
         // it had just been told. A message that names a duration never fills a time slot.
-        val hasDuration = toks.any { it in DURATION_WORDS }
+        // A clock word anywhere means the message does name a time, even when it also names a length
+        // («بدأت 2 العصر وشيفت 8 ساعات»); only a message with a length and no clock word is all length.
+        val hasDuration = toks.any { it in DURATION_WORDS } && toks.none { it in CLOCK_WORDS }
         for (slot in intent.def.slots) {
             if (slot.type == "time" && !out.containsKey(slot.name) && !hasDuration) {
-                Values.parseTime(norm)?.let { t ->
+                (Values.parseTime(norm) ?: clockInSentence(toks))?.let { t ->
                     out[slot.name] = t
                     numbers.firstOrNull { it.first !in used }?.let { used.add(it.first) }
                 }
@@ -551,9 +587,32 @@ class SanadEngine(
         return out
     }
 
+    private val BURST_WINDOW_MS = 90_000L
+
     private val CLOCK_WORDS = setOf("الصبح", "العصر", "الظهر", "بالليل", "المغرب", "الفجر", "الصباح", "بليل", "الليل")
 
     private val DURATION_WORDS = setOf("ساعة", "ساعات", "ساعتين", "يوم", "أيام", "ايام", "اسبوع", "أسبوع", "شهر")
+
+    /**
+     * The clock time inside a longer sentence: a number within two words of الصبح/العصر/بالليل.
+     * The full-sentence parser reads a bare time on its own but not «لو بدأت 2 العصر وشيفت 8 ساعات»,
+     * which is how he actually says it.
+     */
+    private fun clockInSentence(toks: List<String>): Int? {
+        for ((i, t) in toks.withIndex()) {
+            if (!ArabicText.isNumberToken(t)) continue
+            val hour = t.replace(",", ".").toDoubleOrNull()?.toInt() ?: continue
+            if (hour > 24) continue
+            val near = toks.subList(maxOf(0, i - 2), minOf(toks.size, i + 3))
+            val word = near.firstOrNull { it in CLOCK_WORDS } ?: continue
+            val h = when (word) {
+                "الصبح", "الصباح", "الفجر" -> if (hour == 12) 0 else hour
+                else -> if (hour < 12) hour + 12 else hour
+            }
+            return h * 60
+        }
+        return null
+    }
 
     private fun extractExpression(text: String): String? {
         var s = text.map { if (it in '٠'..'٩') ('0' + (it - '٠')) else it }.joinToString("")
@@ -660,6 +719,16 @@ class SanadEngine(
                 return downgrade(reply, trace, "slot $name source ${entry.source}")
             }
         }
+        // A shift that ends where it began is not an answer, it is arithmetic on a value we never
+        // had. Speaking it would be the one failure that costs him the whole assistant, so the
+        // governor refuses it and the app asks instead.
+        val startShown = state.lastRender["start"]
+        val endShown = state.lastRender["end"]
+        if (startShown != null && endShown != null && startShown == endShown) {
+            return downgrade(reply, trace, "zero-length shift")
+        }
+        val hoursGiven = (state.slots["hours"]?.value as? Number)?.toDouble()
+        if (hoursGiven != null && hoursGiven <= 0.0) return downgrade(reply, trace, "non-positive hours")
         if (!numbersGrounded(reply.text, intent, state, text)) {
             return downgrade(reply, trace, "number not grounded in input")
         }

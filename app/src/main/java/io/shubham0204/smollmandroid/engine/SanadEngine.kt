@@ -53,14 +53,23 @@ private data class MatchResult(
     val runnerUp: Candidate? = null,
 )
 
-class SanadEngine(private val domains: List<Domain>) {
+class SanadEngine(private val domains: List<Domain>, private val source: CorpusSource? = null) {
 
     constructor(context: Context) : this(CorpusLoader.load(context))
+
+    /** The seam the prebuilt index plugs into: two calls, nothing else. */
+    constructor(source: CorpusSource) : this(source.domains(), source)
 
     val domainNames: List<String> get() = domains.map { it.name }
     val intentCount: Int get() = domains.sumOf { it.intents.size }
     val formCount: Int get() = domains.sumOf { d -> d.intents.sumOf { it.forms.size } }
     val topicCount: Int get() = domains.sumOf { it.topics.size }
+
+    /** Intents of one topic, through the source when one is wired, else from the loaded tree. */
+    fun intentsFor(topic: String): List<Intent> {
+        source?.let { return it.intentsFor(topic) }
+        return domains.flatMap { it.topics }.firstOrNull { it.name == topic }?.intents ?: emptyList()
+    }
 
     /** The tree as numbers, so growth is visible rather than claimed. */
     fun tree(): Map<String, Map<String, Int>> =
@@ -239,11 +248,18 @@ class SanadEngine(private val domains: List<Domain>) {
         return minOf(1.0, best + minOf(0.30, kwHit * 0.10))
     }
 
-    private val FOLLOW_UPS = setOf("وكمان", "كمان", "بعدين", "امتي", "امتى", "ليه", "ازاي", "طيب", "تمام", "ماشي")
+    private val FOLLOW_UPS = setOf("وكمان", "كمان", "بعدين", "امتي", "ليه", "ازاي", "طيب", "تمام", "ماشي", "وكمان")
 
     private fun contextIntent(state: DialogueState, norm: String, corpus: Corpus): Intent? {
+        val toks = ArabicText.tokens(norm)
+        // a pending slot only pulls the next turn back when the turn looks like an answer:
+        // short, or carrying a value. A full new question must not be hijacked.
         if (state.pendingSlot != null && state.lastIntentId != null) {
-            return corpus.byId[state.lastIntentId]
+            val looksLikeAnswer =
+                toks.size <= 4 ||
+                    Values.parseNumber(text) != null ||
+                    Values.parseTime(text) != null
+            if (looksLikeAnswer) return corpus.byId[state.lastIntentId]
         }
         val tokens = ArabicText.tokens(norm)
         if (tokens.size <= 3 && tokens.any { it in FOLLOW_UPS } && state.lastIntentId != null) {
@@ -265,6 +281,12 @@ class SanadEngine(private val domains: List<Domain>) {
         trace: MutableList<TraceStep>,
     ): Pair<Reply, DialogueState> {
         val intent = m.intent
+        if (intent != null && intent.id != state.lastIntentId) {
+            // slots belong to the question that asked for them; carrying them into a new
+            // intent hands him yesterday's hours with today's answer
+            state.slots.clear()
+            state.pendingSlot = null
+        }
         if (intent == null || m.score < CLARIFY_MIN) {
             trace.add(TraceStep("match", "none (${fmt(m.score)})"))
             return fallback(state, trace, "no match")

@@ -79,7 +79,10 @@ class Domain(val name: String, val topics: List<TopicBrain>) {
 /** Below this, a topic brain may not answer on its own; its domain answers instead. */
 const val MIN_TOPIC_INTENTS = 6
 
-const val ANSWER_MIN = 0.75
+// The band between 0.60 and 0.75 held ten correct matches and no competitor: the highest score any
+// wrong intent reached on a question that should not be answered was 0.55. The gate sits above that
+// ceiling, not above the correct answers.
+const val ANSWER_MIN = 0.60
 const val CLARIFY_MIN = 0.55
 const val MARGIN = 0.08
 const val BRAIN_MARGIN = 0.05

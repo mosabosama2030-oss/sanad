@@ -154,7 +154,15 @@ class SanadEngine(
                 .map { t -> Triple(t, match(t.corpus, text, state), t.name) }
                 .sortedWith(compareByDescending<Triple<TopicBrain, MatchResult, String>> { it.second.score }.thenBy { it.third })
         val bestTopic = topicScores.firstOrNull()
-        if (bestTopic != null && bestTopic.second.score >= bestTopic.first.answerMin) {
+        // A topic may only narrow the field when it is a confident, unambiguous choice. shift_target
+        // matched «الشيفت بتاعي هيخلص الساعة كام» at 0.69 and took the question away from work/shifts,
+        // where shift_end lives, so the shift-end question was answered with a clarify about targets.
+        // If the topic's own match is ambiguous, or no better than what the whole domain found, the
+        // domain keeps the field and every intent in it stays reachable.
+        val topicAmbiguous =
+            bestTopic?.second?.runnerUp?.let { bestTopic.second.score - it.score < MARGIN } ?: false
+        val topicBeatsDomain = bestTopic != null && bestTopic.second.score > domainMatch.score
+        if (bestTopic != null && bestTopic.second.score >= bestTopic.first.answerMin && !topicAmbiguous && topicBeatsDomain) {
             corpus = bestTopic.first.corpus
             chosenMatch = bestTopic.second
             topicName = bestTopic.first.name
@@ -343,7 +351,18 @@ class SanadEngine(
             return fallback(state, trace, "weak match")
         }
         val runner = m.runnerUp
-        if (runner != null && m.score - runner.score < MARGIN && m.score < 0.95) {
+        // A clarify that offers the same answer twice is worse than no question: two intents in one
+        // topic share a category label, so «تقصد الهدف ولا الهدف؟» is what the user saw. When the
+        // labels do not differ, the choice is not one the user can make, so the top match answers.
+        val label = intent.category.ifEmpty { intent.id }
+        val otherLabel = runner?.let { corpus.byId[it.intentId] }?.category?.ifEmpty { runner.intentId } ?: runner?.intentId
+        val labelsDiffer = otherLabel != null && otherLabel != label
+        if (runner != null && m.score - runner.score < MARGIN && m.score < 0.95 && !labelsDiffer) {
+            // The two candidates cannot be told apart by the question we would ask, so a weak match
+            // among them is not evidence: ask him to rephrase instead of picking one.
+            if (m.score < 0.85) return fallback(state, trace, "ambiguous, same label")
+        }
+        if (runner != null && m.score - runner.score < MARGIN && m.score < 0.95 && labelsDiffer) {
             val other = corpus.byId[runner.intentId]
             trace.add(TraceStep("match", "ambiguous ${intent.id} vs ${runner.intentId}"))
             return Pair(

@@ -146,6 +146,15 @@ class MemoryCoreTest {
     }
 
     @Test
+    fun `deleting a chat pages through every segment, not just the first page`() {
+        val f = fixture()
+        for (i in 1..7) f.mem.onUserMessage(9, i.toLong(), "p-$i", "رسالة رقم $i في المحادثة", ts(day, 10, i))
+        assertEquals(7, Deletion.allIdsOfChat(f.store, 9, pageSize = 3).size)
+        assertEquals(7, f.mem.onChatDeleted(9, pageSize = 3))
+        assertTrue(f.store.segmentsOfChat(9).isEmpty())
+    }
+
+    @Test
     fun `a backup round-trips with its promos and income`() {
         val f = fixture()
         f.mem.onUserMessage(1, 1, "m1", "أنا في المعادي مع مراتي", ts(day))

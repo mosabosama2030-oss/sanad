@@ -91,7 +91,7 @@ data class FactVersionRow(
     val note: String = "",
 )
 
-// lint: bounded — one row per person, place, project or day he has named, hundreds at most
+// lint: bounded — one row per person, place, project and per DAY he mentions, low thousands within two years; the LIMIT is a ceiling, not an expectation
 @Entity(tableName = "entity_row", indices = [Index(value = ["key"], unique = true), Index("type")])
 data class EntityRow(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -114,7 +114,7 @@ data class MentionRow(
     val ts: Long = 0,
 )
 
-// lint: bounded — one row per pair of entities that appeared together, tens to hundreds
+// lint: bounded — one row per pair of entities in one segment, thousands to tens of thousands a year; the LIMIT is a ceiling, not an expectation
 @Entity(tableName = "relation", indices = [Index("aKey"), Index("bKey"), Index("evidenceSegmentId")])
 data class RelationRow(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

@@ -127,6 +127,7 @@ interface MemoryDao {
     @Query("SELECT * FROM promo_trip WHERE bonusKey = :key ORDER BY at") fun promoTrips(key: String): List<PromoTripRow>
     @Insert fun insertIncome(row: IncomeRow): Long
     @Query("SELECT * FROM income WHERE day = :day ORDER BY at") fun incomesOfDay(day: String): List<IncomeRow>
+    @Query("SELECT * FROM income ORDER BY at DESC LIMIT :limit") fun allIncomes(limit: Int): List<IncomeRow>
 
     // ---- tombstones and the wipe ----------------------------------------------------------
     @Insert fun insertTombstone(row: TombstoneRow)

@@ -172,6 +172,7 @@ class MemoryRoomStore(
     override fun promoTrips(bonusKey: String): List<PromoTrip> = dao.promoTrips(bonusKey).map { it.toModel() }
     override fun insertIncome(e: IncomeEntry): Long = dao.insertIncome(e.toRow())
     override fun incomesOfDay(day: String): List<IncomeEntry> = dao.incomesOfDay(day).map { it.toModel() }
+    override fun allIncomes(limit: Int): List<IncomeEntry> = dao.allIncomes(limit).map { it.toModel() }
 
     // ---- tombstones and the wipe ------------------------------------------------------------
     override fun insertTombstone(t: Tombstone) = dao.insertTombstone(t.toRow())

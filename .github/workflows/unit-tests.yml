@@ -79,9 +79,12 @@ jobs:
         run: |
           python3 - <<'PY'
           import glob, json
-          files = sorted(glob.glob("app/schemas/*.json"))
+          # Room writes <schemaLocation>/<database class>/<version>.json, so the json files are one
+          # level down. A flat glob finds nothing and reports success, which is how a schema can be
+          # emitted and still look absent.
+          files = sorted(glob.glob("app/schemas/**/*.json", recursive=True))
           if not files:
-              print("no app/schemas/*.json on this tree yet - nothing to print")
+              print("no app/schemas/**/*.json on this tree yet - nothing to print")
           for f in files:
               db = json.load(open(f))["database"]
               print(f"SCHEMA {f} version={db['version']} identity={db['identityHash']}")
@@ -96,7 +99,7 @@ jobs:
         if: always()
         continue-on-error: true
         run: |
-          if ! ls app/schemas/*.json >/dev/null 2>&1; then
+          if [ -z "$(find app/schemas -name '*.json' 2>/dev/null | head -1)" ]; then
             echo "no schema emitted on this tree - nothing to commit"
             exit 0
           fi

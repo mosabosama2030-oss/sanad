@@ -478,6 +478,52 @@ fun main(args: Array<String>) {
         ans != null && ans.pack == "promos" && ans.text.contains("٧") && ans.text.contains("٣")
     }
 
+    // ---------------------------------------------------------------- promos by talking
+    check("a promo he states becomes a typed row with his numbers, not ours") {
+        val f = Fx(day)
+        val r = f.say("فيه عرض ١٢ رحلة بـ٩٥ جنيه")
+        val b = f.store.bonuses().firstOrNull { it.targetCount == 12 }
+        b != null && b.valueNum == 95.0 && b.unitLabel.isNotEmpty() && r.said.isNotEmpty()
+    }
+    check("nothing in the model assumes 10 trips or 100 pounds") {
+        val f = Fx(day)
+        f.say("فيه عرض ١٥ مشوار بـ٤٠ جنيه")
+        val b = f.store.bonuses().first { it.targetCount == 15 }
+        val s = Promos.standing(b, day)
+        s.target == 15 && s.gainIfFinished.contains("٤٠")
+    }
+    check("«خلصت ٧» moves the counter when only one promo is open") {
+        val f = Fx(day)
+        f.store.clearAll()
+        f.say("فيه عرض ١٢ رحلة بـ٩٥ جنيه")
+        f.say("خلصت ٧")
+        f.store.bonuses().first { it.targetCount == 12 }.progressCount == 7
+    }
+    check("two open promos and no platform named is asked, not guessed") {
+        val f = Fx(day)
+        val r = f.say("خلصت ٧")
+        r.asked.isNotEmpty() && r.asked.first().contains("أنهي واحد") && f.store.bonuses().all { it.progressCount == 0 }
+    }
+    check("naming the platform picks the right promo out of two") {
+        val f = Fx(day)
+        f.say("خلصت ٧ في أوبر")
+        f.store.bonus("uber.100_10")!!.progressCount == 7 && f.store.bonus("didi.per_trip")!!.progressCount == 0
+    }
+    check("an expiry in his words becomes a time") {
+        val f = Fx(day)
+        f.say("فيه عرض ١٢ رحلة بـ٩٥ جنيه لحد ٦ المغرب")
+        val b = f.store.bonuses().first { it.targetCount == 12 }
+        val at = java.time.Instant.ofEpochMilli(b.expiresAt).atZone(zone)
+        b.expiresAt > 0 && at.hour == 18
+    }
+
+    check("a vague mention of an offer stays a note, not a promo") {
+        val f = Fx(day)
+        val before = f.store.bonuses().size
+        val r = f.say("في عرض جديد في أوبر بس مش عارف تفاصيله")
+        f.store.bonuses().size == before && r.segments.isNotEmpty()
+    }
+
     println()
     println("passed=$passed failed=$failed")
     if (failures.isNotEmpty()) {

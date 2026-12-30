@@ -13,11 +13,18 @@ import java.io.File
 
 object BackupFiles {
 
-    /** The schema versions this build can open. A backup carrying a newer one is refused. */
+    /**
+     * The schema versions this build can open, read from the @Database annotations instead of being
+     * written out a second time here. A version bumped in one of those files and not in this one
+     * would make the app refuse its own backups as "from a newer build".
+     */
     fun supported(): Map<String, Int> = mapOf(
-        BackupContainer.APP_DB to 4,
-        BackupContainer.MEMORY_DB to 1,
+        BackupContainer.APP_DB to roomVersion(AppRoomDatabase::class.java),
+        BackupContainer.MEMORY_DB to roomVersion(MemoryDb::class.java),
     )
+
+    private fun roomVersion(database: Class<*>): Int =
+        database.getAnnotation(androidx.room.Database::class.java)?.version ?: 0
 
     fun databasesDir(context: Context): File =
         context.getDatabasePath(BackupContainer.APP_DB).parentFile
@@ -76,57 +83,94 @@ object BackupFiles {
      *
      * @param logicalJson Backup.export's snapshot for the memory store.
      */
-    fun backup(context: Context, out: File, logicalJson: String, now: Long = System.currentTimeMillis()): Manifest {
-        val parts = ArrayList<File>()
-        val described = ArrayList<DbPart>()
-        for (name in BackupContainer.REQUIRED) {
-            val db = file(context, name)
-            checkpoint(db)
-            val part = BackupContainer.describe(
-                name = name,
-                schemaVersion = supported()[name] ?: 0,
-                db = db,
-                tables = tableCounts(db),
-            )
-            described.add(part)
-            parts.add(db)
-            for (suffix in listOf("-wal", "-shm")) {
-                val side = File(db.path + suffix)
-                if (side.exists() && side.length() > 0) parts.add(side)
+    fun backup(
+        context: Context,
+        out: File,
+        logicalJson: String,
+        now: Long = System.currentTimeMillis(),
+        versionCode: Int = 0,
+        versionName: String = "",
+    ): Manifest {
+        val scratch = File(out.parentFile ?: context.cacheDir, "backup-src-${System.nanoTime()}")
+        if (!scratch.mkdirs()) throw IllegalStateException("no scratch directory for the backup")
+        try {
+            val described = ArrayList<DbPart>()
+            val entries = LinkedHashMap<String, File>()
+            for (name in BackupContainer.REQUIRED) {
+                val live = file(context, name)
+                // The newest rows are still in the -wal file; the checkpoint moves them into the
+                // .db so the copy carries them.
+                checkpoint(live)
+                // Copy first, then describe the copy. Describing the live file and zipping it
+                // afterwards is how a backup came out with a manifest that no longer matched its
+                // own bytes: the checkpoint in between rewrote the file, and the restore refused
+                // the container as changed in transit.
+                val copy = File(scratch, name)
+                live.copyTo(copy, overwrite = true)
+                for (suffix in listOf("-wal", "-shm")) {
+                    val side = File(live.path + suffix)
+                    if (side.exists() && side.length() > 0) {
+                        side.copyTo(File(scratch, name + suffix), overwrite = true)
+                    }
+                }
+                val part =
+                    BackupContainer.describe(
+                        name = name,
+                        schemaVersion = supported()[name] ?: 0,
+                        db = copy,
+                        tables = tableCounts(copy),
+                    )
+                described.add(part)
+                entries[BackupContainer.dbEntry(name)] = copy
+                for (suffix in listOf("-wal", "-shm")) {
+                    val side = File(scratch, name + suffix)
+                    if (side.exists() && side.length() > 0) {
+                        entries[BackupContainer.dbEntry(name) + suffix] = side
+                    }
+                }
             }
-        }
-        val logicalBytes = logicalJson.toByteArray()
-        val manifest = Manifest(
-            createdAt = now,
-            versionCode = 0,
-            versionName = "",
-            databases = described,
-            logical = LogicalPart(
-                bytes = logicalBytes.size.toLong(),
-                segments = described.firstOrNull { it.name == BackupContainer.MEMORY_DB }?.tables?.get("segment") ?: 0,
-            ),
-        )
-        val entries = LinkedHashMap<String, File>()
-        for (part in described) {
-            entries[BackupContainer.dbEntry(part.name)] = file(context, part.name)
-            for (suffix in listOf("-wal", "-shm")) {
-                val side = file(context, part.name + suffix)
-                if (side.exists() && side.length() > 0) entries[BackupContainer.dbEntry(part.name) + suffix] = side
+            val logicalBytes = logicalJson.toByteArray()
+            val manifest =
+                Manifest(
+                    createdAt = now,
+                    versionCode = versionCode,
+                    versionName = versionName,
+                    databases = described,
+                    logical =
+                        LogicalPart(
+                            bytes = logicalBytes.size.toLong(),
+                            segments =
+                                described.firstOrNull { it.name == BackupContainer.MEMORY_DB }
+                                    ?.tables?.get("segment") ?: 0,
+                        ),
+                )
+            BackupContainer.write(out, manifest, entries, logicalBytes)
+            // Read the written file back before saying it was saved. A container this build's own
+            // restore would refuse is a failure here, not a success with a problem on the next phone.
+            val problem = BackupContainer.verify(out, supported(), { tableCounts(it) })
+            if (problem != null) {
+                out.delete()
+                throw IllegalStateException(problem)
             }
+            return manifest
+        } finally {
+            scratch.deleteRecursively()
         }
-        BackupContainer.write(out, manifest, entries, logicalBytes)
-        return manifest
     }
 
     /**
      * Restore both files, or neither. The caller closes Room through onClose and reopens after Ok.
      */
-    fun restore(context: Context, zip: File, onClose: () -> Unit = {}): BackupContainer.Result =
+    fun restore(context: Context, zip: File, onClose: () -> Unit): BackupContainer.Result =
         BackupContainer.restore(
             zip = zip,
             databasesDir = databasesDir(context),
             supported = supported(),
             tableCounts = { tableCounts(it) },
             onClose = onClose,
+            // Only the chat database has migrations to bring an older file forward. The memory
+            // database has none, so an older memory file must be refused here rather than accepted
+            // and then refused by Room on the next launch.
+            upgradable = setOf(BackupContainer.APP_DB),
         )
 }

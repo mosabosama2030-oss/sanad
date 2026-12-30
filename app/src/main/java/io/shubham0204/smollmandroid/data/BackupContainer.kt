@@ -99,6 +99,8 @@ object BackupContainer {
     const val CHANGED_IN_TRANSIT = "الملف اتغيّر وهو بيتنقل. مغيرتش حاجة."
     const val COUNTS_DIFFER = "عدد السجلات مش زي اللي في النسخة. مغيرتش حاجة."
     const val SWAP_FAILED = "مقدرتش أستبدل قواعد البيانات. رجّعت اللي كان. مغيرتش حاجة."
+    const val OLDER_SCHEMA = "النسخة دي من إصدار أقدم والتطبيق مش قادر يرقّيها. مغيرتش حاجة."
+    const val ROLLBACK_FAILED = "وقف نص الطريق ومقدرتش أرجّع كل الملفات. الملفات دي ممكن تكون ناقصة:"
 
     fun sha256(file: File): String {
         val md = MessageDigest.getInstance("SHA-256")
@@ -190,11 +192,82 @@ object BackupContainer {
         databasesDir: File,
         supported: Map<String, Int>,
         tableCounts: (File) -> Map<String, Int>,
+        /**
+         * Databases whose older files this build can bring forward when Room opens them. Anything
+         * not listed has to match this build's version exactly: an older file with no migration
+         * would be accepted here and then fail to open on the phone.
+         */
+        upgradable: Set<String> = setOf(APP_DB),
         onClose: () -> Unit = {},
     ): Result {
         val manifest = readManifest(zip) ?: return Result.Refused(NOT_A_BACKUP)
-        if (manifest.format > FORMAT) return Result.Refused(NEWER_SCHEMA, detail = "format ${manifest.format}")
+        checkManifest(manifest, supported, upgradable)?.let { return it }
 
+        databasesDir.mkdirs()
+        val temp = File(databasesDir, "restore-tmp-${System.currentTimeMillis()}")
+        if (!temp.mkdirs()) return Result.Refused(SWAP_FAILED, detail = "temp dir")
+
+        try {
+            extractAndCheck(zip, manifest, temp, tableCounts)?.let { return it }
+
+            onClose()
+
+            val moved = ArrayList<Pair<File, File>>()
+            val placed = ArrayList<File>()
+            try {
+                for (name in manifest.databases.map { it.name }) {
+                    for (suffix in listOf("", "-wal", "-shm")) {
+                        val current = File(databasesDir, name + suffix)
+                        if (current.exists()) {
+                            val aside = File(databasesDir, name + suffix + ".previous")
+                            aside.delete()
+                            if (!current.renameTo(aside)) throw IOException("aside $current")
+                            moved.add(current to aside)
+                        }
+                    }
+                }
+                for (name in manifest.databases.map { it.name }) {
+                    for (suffix in listOf("", "-wal", "-shm")) {
+                        val src = File(temp, name + suffix)
+                        if (!src.exists()) continue
+                        val dst = File(databasesDir, name + suffix)
+                        if (!src.renameTo(dst)) throw IOException("place $dst")
+                        placed.add(dst)
+                    }
+                }
+            } catch (e: Exception) {
+                for (f in placed) f.delete()
+                // Putting the old files back can fail too, and then the device is half restored.
+                // Saying "nothing changed" at that point would be the one lie this file must never
+                // tell, so the renames are checked and the names are reported.
+                val stuck = ArrayList<String>()
+                for ((current, aside) in moved) {
+                    if (aside.exists() && !aside.renameTo(current)) stuck.add(current.name)
+                }
+                return Result.Refused(
+                    if (stuck.isEmpty()) SWAP_FAILED else ROLLBACK_FAILED,
+                    detail = if (stuck.isEmpty()) (e.message ?: "") else stuck.joinToString(", "),
+                )
+            }
+            for ((_, aside) in moved) aside.delete()
+
+            return Result.Ok(manifest, manifest.databases.map { it.name })
+        } finally {
+            temp.deleteRecursively()
+        }
+    }
+
+    /**
+     * The checks that need only the manifest: format, the two required databases, and a schema
+     * version this build can open. Newer is always refused; older only for a database that has
+     * migrations to bring it forward.
+     */
+    fun checkManifest(
+        manifest: Manifest,
+        supported: Map<String, Int>,
+        upgradable: Set<String> = setOf(APP_DB),
+    ): Result.Refused? {
+        if (manifest.format > FORMAT) return Result.Refused(NEWER_SCHEMA, detail = "format ${manifest.format}")
         for (name in REQUIRED) {
             if (manifest.databases.none { it.name == name }) {
                 return Result.Refused(
@@ -208,13 +281,24 @@ object BackupContainer {
             if (part.schemaVersion > openable) {
                 return Result.Refused(NEWER_SCHEMA, detail = "${part.name} v${part.schemaVersion} > v$openable")
             }
+            if (part.schemaVersion < openable && part.name !in upgradable) {
+                return Result.Refused(OLDER_SCHEMA, detail = "${part.name} v${part.schemaVersion} < v$openable")
+            }
         }
+        return null
+    }
 
-        databasesDir.mkdirs()
-        val temp = File(databasesDir, "restore-tmp-${System.currentTimeMillis()}")
-        if (!temp.mkdirs()) return Result.Refused(SWAP_FAILED, detail = "temp dir")
-
-        try {
+    /**
+     * Extract every part into [temp] and check the bytes and the row counts against the manifest.
+     * Nothing outside [temp] is touched, which is what lets the writer run the same checks before
+     * it calls a file saved.
+     */
+    private fun extractAndCheck(
+        zip: File,
+        manifest: Manifest,
+        temp: File,
+        tableCounts: (File) -> Map<String, Int>,
+    ): Result? {
             ZipFile(zip).use { z ->
                 for (part in manifest.databases) {
                     for (suffix in listOf("", "-wal", "-shm")) {
@@ -253,42 +337,29 @@ object BackupContainer {
                     return Result.Refused(CHANGED_IN_TRANSIT, detail = LOGICAL)
                 }
             }
+        return null
+    }
 
-            onClose()
-
-            val moved = ArrayList<Pair<File, File>>()
-            val placed = ArrayList<File>()
-            try {
-                for (name in manifest.databases.map { it.name }) {
-                    for (suffix in listOf("", "-wal", "-shm")) {
-                        val current = File(databasesDir, name + suffix)
-                        if (current.exists()) {
-                            val aside = File(databasesDir, name + suffix + ".previous")
-                            aside.delete()
-                            if (!current.renameTo(aside)) throw IOException("aside $current")
-                            moved.add(current to aside)
-                        }
-                    }
-                }
-                for (name in manifest.databases.map { it.name }) {
-                    for (suffix in listOf("", "-wal", "-shm")) {
-                        val src = File(temp, name + suffix)
-                        if (!src.exists()) continue
-                        val dst = File(databasesDir, name + suffix)
-                        if (!src.renameTo(dst)) throw IOException("place $dst")
-                        placed.add(dst)
-                    }
-                }
-            } catch (e: Exception) {
-                for (f in placed) f.delete()
-                for ((current, aside) in moved) if (aside.exists()) aside.renameTo(current)
-                return Result.Refused(SWAP_FAILED, detail = e.message ?: "")
-            }
-            for ((_, aside) in moved) aside.delete()
-
-            return Result.Ok(manifest, manifest.databases.map { it.name })
+    /**
+     * Read a written container back and say what is wrong with it, or null when it is exactly what
+     * its manifest says. Used after writing a backup, so "saved" is never said about a file this
+     * same build's restore would refuse.
+     */
+    fun verify(
+        zip: File,
+        supported: Map<String, Int>,
+        tableCounts: (File) -> Map<String, Int>,
+        upgradable: Set<String> = setOf(APP_DB),
+    ): String? {
+        val manifest = readManifest(zip) ?: return NOT_A_BACKUP
+        checkManifest(manifest, supported, upgradable)?.let { return it.message }
+        val temp = File(System.getProperty("java.io.tmpdir") ?: ".", "sanad-verify-${System.nanoTime()}")
+        if (!temp.mkdirs()) return SWAP_FAILED
+        return try {
+            extractAndCheck(zip, manifest, temp, tableCounts)?.let { (it as Result.Refused).message }
         } finally {
             temp.deleteRecursively()
         }
     }
+
 }

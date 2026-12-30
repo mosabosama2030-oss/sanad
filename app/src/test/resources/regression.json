@@ -1,0 +1,90 @@
+{
+  "note": "Regression anchors: every case here is a verbatim surface form of the intent named beside it, so a pass proves the form still routes, nothing about generalisation. Accuracy reported from testset.json only.",
+  "cases": [
+    {
+      "q": "مع السلامة",
+      "intent": "goodbye",
+      "form": "مع السلامة"
+    },
+    {
+      "q": "امكانياتك ايه",
+      "intent": "capabilities",
+      "form": "امكانياتك ايه"
+    },
+    {
+      "q": "الساعة كام دلوقتي",
+      "intent": "time_now",
+      "form": "الساعة كام دلوقتي"
+    },
+    {
+      "q": "الوقت كام",
+      "intent": "time_now",
+      "form": "الوقت كام"
+    },
+    {
+      "q": "كام الساعه",
+      "intent": "time_now",
+      "form": "كام الساعه"
+    },
+    {
+      "q": "النهاردة يوم ايه",
+      "intent": "day_today",
+      "form": "النهاردة يوم ايه"
+    },
+    {
+      "q": "الطقس عامل ايه بكرة",
+      "intent": "weather_unknown",
+      "form": "الطقس عامل ايه بكرة"
+    },
+    {
+      "q": "عاصمة فرنسا ايه",
+      "intent": "facts_unknown",
+      "form": "عاصمة فرنسا ايه"
+    },
+    {
+      "q": "كفاية كده",
+      "intent": "stop_chat",
+      "form": "كفاية كده"
+    },
+    {
+      "q": "هقبض كام النهاردة",
+      "intent": "daily_pay",
+      "form": "هقبض كام النهاردة"
+    },
+    {
+      "q": "الكوميشن كام",
+      "intent": "commission_calc",
+      "form": "الكوميشن كام"
+    },
+    {
+      "q": "كل واحد عليه كام",
+      "intent": "split_bill",
+      "form": "كل واحد عليه كام"
+    },
+    {
+      "q": "عايز أجازة بكرة",
+      "intent": "leave_request_text",
+      "form": "عايز أجازة بكرة"
+    },
+    {
+      "q": "كام يوم أجازة في السنة",
+      "intent": "policy_unknown",
+      "form": "كام يوم أجازة في السنة"
+    },
+    {
+      "q": "بدل السهرة بكام",
+      "intent": "policy_unknown",
+      "form": "بدل السهرة بكام"
+    },
+    {
+      "q": "الشيفت الليلي له بدل",
+      "intent": "policy_unknown",
+      "form": "الشيفت الليلي له بدل"
+    },
+    {
+      "q": "الجدول بتاعي ايه",
+      "intent": "schedule_unknown",
+      "form": "الجدول بتاعي ايه"
+    }
+  ]
+}

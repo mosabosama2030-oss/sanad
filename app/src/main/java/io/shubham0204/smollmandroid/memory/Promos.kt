@@ -1,6 +1,7 @@
 package io.shubham0204.smollmandroid.memory
 
 import java.time.LocalDate
+import java.time.ZoneId
 
 /**
  * Promos: a target, a counter, a value and an expiry, per platform.
@@ -48,6 +49,57 @@ object Promos {
                 (b.expiresOn.isNotEmpty() && (Days.parse(b.expiresOn)?.let { java.time.temporal.ChronoUnit.DAYS.between(today, it) <= 1 } ?: false))
             )
         return Standing(b.key, b.platform, b.title, done, b.targetCount, remaining, b.valueText, status, b.expiresOn, gain, atRisk)
+    }
+
+    data class Trip(val platform: String = "", val price: Double? = null, val km: Double? = null, val at: Long = 0)
+    data class Verdict(val counted: Boolean, val reason: String, val question: String? = null)
+
+    /**
+     * A trip offered against a promo. It is counted only when every condition we can read passes,
+     * and every trip — counted or skipped — is written down with its reason, so a wrong rule shows.
+     * A condition we cannot read is not ignored: the trip is held and he is asked.
+     */
+    fun countTrip(store: MemoryStore, bonusKey: String, trip: Trip, now: Long, today: LocalDate): Verdict {
+        val b = store.bonus(bonusKey) ?: return Verdict(false, "مفيش عرض بالرقم ده")
+        fun record(counted: Boolean, reason: String): Verdict {
+            store.insertPromoTrip(
+                PromoTrip(bonusKey = bonusKey, at = now, counted = counted, reason = reason, platform = trip.platform, price = trip.price, km = trip.km),
+            )
+            return Verdict(counted, reason)
+        }
+        if (b.unparsed.isNotEmpty()) {
+            store.insertPromoTrip(
+                PromoTrip(bonusKey = bonusKey, at = now, counted = false, reason = "شرط مش مفهوم", platform = trip.platform, price = trip.price, km = trip.km),
+            )
+            return Verdict(false, "شرط مش مفهوم", "شرط العرض «${b.unparsed}» مش قادر أطبقه لوحده — أعدّي المشوار ده على العرض ولا لأ؟")
+        }
+        for (c in b.conditions) {
+            val parts = c.split(':')
+            when (parts[0]) {
+                "platform" -> if (trip.platform.isNotEmpty() && !trip.platform.equals(parts.getOrNull(1) ?: "", true)) {
+                    return record(false, "منصة تانية (${trip.platform})")
+                }
+                "min_km" -> {
+                    val min = parts.getOrNull(1)?.toDoubleOrNull() ?: 0.0
+                    val km = trip.km ?: return Verdict(false, "مفيش مسافة أتحقق بيها", "المشوار ده مسافته كام؟")
+                    if (km < min) return record(false, "مسافة ${fmt(km)} أقل من شرط ${fmt(min)} كم")
+                }
+                "min_price" -> {
+                    val min = parts.getOrNull(1)?.toDoubleOrNull() ?: 0.0
+                    val price = trip.price ?: return Verdict(false, "مفيش سعر أتحقق بيه", "المشوار ده سعره كام؟")
+                    if (price < min) return record(false, "سعر ${fmt(price)} أقل من شرط ${fmt(min)}")
+                }
+                "window" -> {
+                    val hour = java.time.Instant.ofEpochMilli(if (trip.at > 0) trip.at else now).atZone(ZoneId.systemDefault()).hour
+                    val from = parts.getOrNull(1)?.substringBefore(':')?.toIntOrNull() ?: 0
+                    val to = parts.getOrNull(2)?.substringBefore(':')?.toIntOrNull() ?: 24
+                    if (hour < from || hour >= to) return record(false, "بره وقت العرض (الساعة ${Text.arabic(hour.toString())})")
+                }
+            }
+        }
+        val updated = b.copy(progressCount = b.progressCount + 1, updatedAt = now)
+        store.updateBonus(updated)
+        return record(true, "اتحسب")
     }
 
     /** Count one more completed trip towards a promo. Deterministic: same input, same counter. */

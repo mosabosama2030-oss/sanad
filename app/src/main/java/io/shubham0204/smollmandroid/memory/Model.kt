@@ -1,3 +1,15 @@
+/*
+ * MEMORY PACKAGE RULE — every multi-write path opens a transaction.
+ *
+ * Capture writes a segment, its tags, its mentions, its facts and its relations. A delete writes
+ * across a dozen tables. Chunking and the hierarchy write chunks and summaries in a loop. Any of
+ * them stopping halfway would leave the store inconsistent, and for a delete that means the privacy
+ * screen promising something untrue.
+ *
+ * So: wrap it in store.transaction { } — no exceptions, and a new write path without one is a bug,
+ * not a style choice. Every wrapped path has a rollback test in the harness: it throws halfway and
+ * asserts the store reads exactly as it did before.
+ */
 package io.shubham0204.smollmandroid.memory
 
 import kotlinx.serialization.Serializable
@@ -198,6 +210,12 @@ data class Bonus(
     val progressCount: Int = 0,
     /** What the target counts, in his word: «رحلة», «مشوار», «ساعة». Empty when he did not say. */
     val unitLabel: String = "",
+    /** His sentence about the conditions, verbatim. Never replaced by our reading of it. */
+    val conditionsText: String = "",
+    /** The structured reading, as tokens: platform:Uber, min_km:5, window:06:00-10:00, min_price:40. */
+    val conditions: List<String> = emptyList(),
+    /** Whatever we could not read, kept word for word so it can be asked about instead of ignored. */
+    val unparsed: String = "",
     val valueText: String = "",
     val valueNum: Double? = null,
     val valueMin: Double? = null,
@@ -216,6 +234,20 @@ data class Bonus(
         const val STATUS_MISSED = "missed"
     }
 }
+
+/** One trip offered against a promo: counted or skipped, with the reason, so a wrong rule is visible. */
+@Serializable
+data class PromoTrip(
+    val id: Long = 0,
+    val bonusKey: String = "",
+    val segmentId: Long = 0,
+    val at: Long = 0,
+    val counted: Boolean = false,
+    val reason: String = "",
+    val platform: String = "",
+    val price: Double? = null,
+    val km: Double? = null,
+)
 
 @Serializable
 data class QualityEvent(

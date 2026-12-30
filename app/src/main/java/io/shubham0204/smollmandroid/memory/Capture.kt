@@ -156,6 +156,7 @@ class Capture(
         when (val intent = PromoCapture.parse(text, ts, today)) {
             is PromoCapture.Intent.New -> {
                 val key = PromoCapture.keyFor(intent.platform, intent.target, intent.valueNum)
+                val cond = PromoConditions.parse(text)
                 val bonus =
                     Bonus(
                         key = key,
@@ -169,10 +170,15 @@ class Capture(
                         valueText = intent.valueNum?.toString() ?: "",
                         expiresOn = intent.expiresOn,
                         expiresAt = intent.expiresAt,
+                        conditionsText = text.trim(),
+                        conditions = cond.structured,
+                        unparsed = cond.unparsed,
                         updatedAt = ts,
                     )
                 store.insertBonus(bonus)
                 said.add("سجلت العرض: ${Promos.line(bonus, today, ts)}")
+                val desc = PromoConditions.describe(bonus)
+                if (desc.isNotEmpty()) said.add(desc)
             }
             is PromoCapture.Intent.Progress -> {
                 val open = store.bonuses().filter { Promos.standing(it, today, ts).status == Bonus.STATUS_IN_PROGRESS }

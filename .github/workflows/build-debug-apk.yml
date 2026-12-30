@@ -51,6 +51,9 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Storage lint (static Room check, no gradle, 0.3s)
+        run: python3 room_lint.py .
+
       - name: Set up JDK 21
         uses: actions/setup-java@v5
         with:

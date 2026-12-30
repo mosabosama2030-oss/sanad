@@ -336,12 +336,12 @@ object Values {
                 }
             }
             "net_uber" -> {
-                val fee = facts["work.uber_commission_per_trip"]
-                if (fee != null) {
-                    out["price"] = fmtNum(n("price"))
-                    out["fee"] = fmtNum(fee)
-                    out["net"] = fmtNum(n("price") - fee)
-                }
+                // Uber takes nothing per trip: the number it shows him is his. The 100-per-10-trips
+                // figure is a bonus that may or may not be earned, so it is not a fee and it never
+                // comes off a trip. fee stays 0 until a real per-trip deduction exists.
+                out["price"] = fmtNum(n("price"))
+                out["fee"] = fmtNum(0.0)
+                out["net"] = fmtNum(n("price"))
             }
             "net_didi" -> {
                 val rate = facts["work.didi_commission"]
@@ -356,11 +356,10 @@ object Values {
                 }
             }
             "compare_platforms" -> {
-                val uberFee = facts["work.uber_commission_per_trip"]
                 val didiRate = facts["work.didi_commission"]
-                if (uberFee != null && didiRate != null) {
+                if (didiRate != null) {
                     val price = n("price")
-                    val uberNet = price - uberFee
+                    val uberNet = price
                     val didiNet = price - price * didiRate / 100.0 - n("fee")
                     out["uber_net"] = fmtNum(uberNet)
                     out["didi_net"] = fmtNum(didiNet)

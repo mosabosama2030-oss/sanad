@@ -3,6 +3,11 @@ package io.shubham0204.smollmandroid.engine
 import java.io.File
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -27,6 +32,22 @@ class SanadEngineTest {
 
     private fun cases(name: String): List<Case> =
         json.decodeFromString<CaseFile>(File("src/test/resources/$name").readText()).cases
+
+    /**
+     * The question-only sets carry a bare list of strings, while the labelled set carries objects.
+     * Both are read here so a schema difference can never again look like a failure of the thing
+     * under test: an exception in the loader must not be mistaken for an invented answer.
+     */
+    private fun questions(name: String): List<String> {
+        val root = Json.parseToJsonElement(File("src/test/resources/$name").readText()).jsonObject
+        val array = root["cases"] as JsonArray
+        return array.mapNotNull { el ->
+            when {
+                el is JsonPrimitive -> el.contentOrNull
+                else -> el.jsonObject["q"]?.jsonPrimitive?.contentOrNull
+            }
+        }
+    }
 
     @Test
     fun corpusLoadsAsATree() {
@@ -124,7 +145,7 @@ class SanadEngineTest {
                 .map { it.id }
                 .toSet()
         val invented = ArrayList<String>()
-        for (q in cases("adversarial.json").map { it.q }) {
+        for (q in questions("adversarial.json")) {
             val ans = engine.respond(q, DialogueState())
             if (ans.reply.kind == ReplyKind.ANSWER && ans.reply.intentId !in cannot) {
                 invented.add("$q -> ${ans.reply.intentId}: ${ans.reply.text}")
@@ -152,4 +173,4 @@ class SanadEngineTest {
         val b = engine.respond("الساعة كام").reply.text
         assertEquals(a, b)
     }
-}
+                                                        }

@@ -56,6 +56,51 @@ class MemoryCoreTest {
 
     // ---- notes and facts ------------------------------------------------------------------
     @Test
+    fun `importing the seed twice adds nothing the second time`() {
+        val s = InMemoryStore()
+        MemorySeed.import(s)
+        val one = s.factsAll().sumOf { s.versions(it.key).size }
+        MemorySeed.import(s)
+        val two = s.factsAll().sumOf { s.versions(it.key).size }
+        assertEquals(24, one)
+        assertEquals(24, two)
+    }
+
+    @Test
+    fun `a stored fact answers the plain question about it`() {
+        val f = fixture()
+        val a = f.mem.handle(1, "البنزين كام؟")
+        assertNotNull(a)
+        assertEquals("facts", a!!.pack)
+        assertTrue(a.text.contains("٣٠٠"))
+    }
+
+    @Test
+    fun `two facts that fit equally are both named`() {
+        val f = fixture()
+        val a = f.mem.handle(1, "إيجار العربية كام؟")
+        assertNotNull(a)
+        assertEquals("facts", a!!.pack)
+        assertTrue(a.text.contains("٥٠٠"))
+        assertTrue(a.text.contains("٨٠٠"))
+    }
+
+    @Test
+    fun `the past form still goes to history`() {
+        val f = fixture()
+        val a = f.mem.handle(1, "البنزين كان كام؟")
+        assertNotNull(a)
+        assertEquals("history", a!!.pack)
+    }
+
+    @Test
+    fun `a value question with no fact behind it stays unanswered`() {
+        val f = fixture()
+        assertNull(f.mem.handle(1, "الدنيا كام؟"))
+        assertNull(f.mem.handle(1, "الشيفت كام ساعة؟"))
+    }
+
+    @Test
     fun `a note with a future date is found by asking when it happens`() {
         val f = fixture()
         f.mem.onUserMessage(1, 1, "w1", "أنا مسافر يوم ٥ يناير", ts(day, 10))

@@ -146,12 +146,28 @@ class MemoryCoreTest {
     }
 
     @Test
-    fun `deleting a chat pages through every segment, not just the first page`() {
+    fun `deleting a chat of more rows than one page leaves nothing behind`() {
         val f = fixture()
-        for (i in 1..7) f.mem.onUserMessage(9, i.toLong(), "p-$i", "رسالة رقم $i في المحادثة", ts(day, 10, i))
-        assertEquals(7, Deletion.allIdsOfChat(f.store, 9, pageSize = 3).size)
-        assertEquals(7, f.mem.onChatDeleted(9, pageSize = 3))
+        for (i in 1..25) f.mem.onUserMessage(9, i.toLong(), "p-$i", "رسالة رقم $i في المحادثة", ts(day, 10, i))
+        assertEquals(25, f.store.segmentsOfChat(9).size)
+        assertEquals(25, f.mem.onChatDeleted(9, pageStep = 4))
         assertTrue(f.store.segmentsOfChat(9).isEmpty())
+    }
+
+    @Test
+    fun `deleting a topic of more rows than one page leaves nothing behind`() {
+        val f = fixture()
+        for (i in 1..25) f.mem.onUserMessage(1, i.toLong(), "t-$i", "البنزين والشيفت رقم $i", ts(day, 10, i))
+        val topic = f.store.segmentsOfChat(1).first().topic
+        assertEquals(25, Deletion.removeTopic(f.store, topic, pageStep = 4))
+        assertTrue(f.store.segmentsOfChat(1).isEmpty())
+    }
+
+    @Test
+    fun `the read that feeds a delete has no cap`() {
+        val f = fixture()
+        for (i in 1..30) f.mem.onUserMessage(5, i.toLong(), "r-$i", "كلام رقم $i", ts(day, 10, i))
+        assertEquals(30, f.store.segmentsOfChat(5).size)
     }
 
     @Test

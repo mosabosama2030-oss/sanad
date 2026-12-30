@@ -105,8 +105,8 @@ class InMemoryStore : MemoryStore {
     override fun segmentsOfMessage(messageUid: String): List<Segment> =
         segments.values.filter { it.messageUid == messageUid }.sortedBy { it.ordinal }
 
-    override fun segmentsOfChat(chatId: Long, limit: Int): List<Segment> =
-        segments.values.filter { it.chatId == chatId }.sortedBy { it.ts }.take(limit)
+    override fun segmentsOfChat(chatId: Long): List<Segment> =
+        segments.values.filter { it.chatId == chatId }.sortedBy { it.ts }
 
     override fun segmentCount(): Int = segments.size
 
@@ -184,7 +184,7 @@ class InMemoryStore : MemoryStore {
 
     override fun incomesOfDay(day: String): List<IncomeEntry> = incomes.filter { it.day == day }
 
-    override fun allIncomes(limit: Int): List<IncomeEntry> = incomes.take(limit)
+    override fun allIncomes(): List<IncomeEntry> = incomes.toList()
 
     override fun bonus(key: String): Bonus? = bonuses[key]
 

@@ -1,0 +1,209 @@
+package io.shubham0204.smollmandroid.engine
+
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import kotlin.math.abs
+import kotlin.math.roundToLong
+
+/**
+ * Values and computations. Pure arithmetic and parsing: no fact is ever invented, and a missing
+ * value is asked for rather than assumed.
+ */
+object Values {
+
+    private val WORD_NUM =
+        mapOf(
+            "صفر" to 0, "واحد" to 1, "واحده" to 1, "اتنين" to 2, "اثنين" to 2,
+            "تلاته" to 3, "ثلاثه" to 3, "اربعه" to 4, "خمسه" to 5, "سته" to 6,
+            "سبعه" to 7, "تمانيه" to 8, "تمانية" to 8, "تمان" to 8, "تسعه" to 9,
+            "عشره" to 10, "عشرة" to 10, "حداشر" to 11, "اتناشر" to 12, "عشرين" to 20,
+            "تلاتين" to 30, "ثلاثين" to 30, "اربعين" to 40, "خمسين" to 50, "ستين" to 60,
+            "سبعين" to 70, "تمانين" to 80, "تسعين" to 90, "ميه" to 100, "مية" to 100,
+            "مئه" to 100, "الف" to 1000, "نص" to 0.5, "ربع" to 0.25,
+        )
+
+    private val NUM_RE = Regex("\\d+(?:[.,]\\d+)?")
+    private val PERIOD_AM = setOf("الصبح", "صباحا", "الفجر", "الصباح")
+    private val PERIOD_PM = setOf("العصر", "الظهر", "بعد", "الليل", "بالليل", "مساء", "المساء", "المغرب")
+
+    fun parseNumber(text: String): Double? {
+        val norm = ArabicText.normalise(text)
+        NUM_RE.find(norm)?.let { return it.value.replace(",", ".").toDoubleOrNull() }
+        for (t in ArabicText.tokens(norm)) WORD_NUM[t]?.let { return it.toDouble() }
+        return null
+    }
+
+    /** Minutes from midnight. Understands «2 العصر», «8 الصبح» and «14:00». */
+    fun parseTime(text: String): Int? {
+        val norm = ArabicText.normalise(text)
+        val toks = ArabicText.tokens(norm)
+        Regex("\\b(\\d{1,2})\\s*[:.]\\s*(\\d{2})\\b").find(norm)?.let { m ->
+            val h = m.groupValues[1].toInt()
+            val mi = m.groupValues[2].toInt()
+            if (h in 0..23 && mi in 0..59) return h * 60 + mi
+        }
+        var hour: Int? = null
+        for (t in toks) {
+            if (NUM_RE.matches(t)) {
+                val v = t.toIntOrNull() ?: continue
+                if (v in 0..24) {
+                    hour = v
+                    break
+                }
+            }
+            WORD_NUM[t]?.let {
+                if (it in 0..24) {
+                    hour = it
+                    return@let
+                }
+            }
+            if (hour != null) break
+        }
+        val h0 = hour ?: return null
+        var h = h0
+        val pm = toks.any { it in PERIOD_PM }
+        val am = toks.any { it in PERIOD_AM }
+        if (h == 12 && am) h = 0 else if (pm && h < 12) h += 12
+        return if (h in 0..24) (h % 24) * 60 else null
+    }
+
+    fun fmtTime(minutes: Int): String {
+        val m = ((minutes % (24 * 60)) + 24 * 60) % (24 * 60)
+        val h = m / 60
+        val mm = m % 60
+        val suffix = if (h >= 18 || h < 4) "بالليل" else if (h < 12) "الصبح" else "بعد الظهر"
+        val h12 = if (h % 12 == 0) 12 else h % 12
+        return if (mm != 0) "$h12:${mm.toString().padStart(2, '0')} $suffix" else "$h12 $suffix"
+    }
+
+    fun fmtNum(value: Double): String =
+        if (abs(value - value.roundToLong().toDouble()) < 1e-9) value.roundToLong().toString()
+        else String.format("%.2f", value).trimEnd('0').trimEnd('.')
+
+    private val SAFE = Regex("^[\\d\\s+\\-*/().]+$")
+
+    fun evaluate(expr: String): Double? {
+        var s = expr
+        s = s.replace("×", "*").replace("x", "*").replace("÷", "/")
+        s = s.replace("زائد", "+").replace("ناقص", "-")
+        s = s.replace("٪", "/100*").replace("%", "/100*")
+        s = s.replace(Regex("[^\\d\\s+\\-*/().]"), "")
+        s = s.trim()
+        if (s.isEmpty() || !SAFE.matches(s)) return null
+        return try {
+            ExpressionParser(s).parse()
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun parseDate(text: String): LocalDate? {
+        val t = text.map { if (it in '٠'..'٩') ('0' + (it - '٠')) else it }.joinToString("")
+        Regex("(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})").find(t)?.let {
+            return runCatching { LocalDate.of(it.groupValues[1].toInt(), it.groupValues[2].toInt(), it.groupValues[3].toInt()) }.getOrNull()
+        }
+        Regex("(\\d{1,2})[-/](\\d{1,2})[-/](\\d{4})").find(t)?.let {
+            return runCatching { LocalDate.of(it.groupValues[3].toInt(), it.groupValues[2].toInt(), it.groupValues[1].toInt()) }.getOrNull()
+        }
+        return null
+    }
+
+    fun compute(kind: String, slots: Map<String, Double>, now: LocalDateTime): Map<String, String> {
+        val out = HashMap<String, String>()
+        fun n(name: String): Double = slots[name] ?: 0.0
+        when (kind) {
+            "shift_end" -> {
+                val end = (n("start") + n("hours") * 60).toInt() % (24 * 60)
+                out["end"] = fmtTime(end)
+                out["start"] = fmtTime(n("start").toInt())
+                out["hours"] = fmtNum(n("hours"))
+            }
+            "hours_between" -> {
+                val diff = ((n("end") - n("start")) % (24 * 60) + 24 * 60) % (24 * 60)
+                out["hours"] = fmtNum(diff / 60.0)
+                out["start"] = fmtTime(n("start").toInt())
+                out["end"] = fmtTime(n("end").toInt())
+            }
+            "pay_hours_rate" -> out["total"] = fmtNum(n("hours") * n("rate"))
+            "overtime" -> out["total"] = fmtNum(n("hours") * n("rate") * n("multiplier"))
+            "monthly" -> out["total"] = fmtNum(n("days") * n("hours") * n("rate"))
+            "rate_from_total" -> if (n("hours") != 0.0) out["result"] = fmtNum(n("total") / n("hours"))
+            "percent" -> {
+                val base = slots["amount"] ?: slots["sales"]
+                if (base != null) out["result"] = fmtNum(base * n("percent") / 100.0)
+            }
+            "split" -> if (n("people") != 0.0) out["result"] = fmtNum(n("total") / n("people"))
+        }
+        return out
+    }
+
+    fun weekdayName(date: LocalDate): String =
+        when (date.dayOfWeek.value) {
+            1 -> "الاتنين"
+            2 -> "التلات"
+            3 -> "الأربع"
+            4 -> "الخميس"
+            5 -> "الجمعة"
+            6 -> "السبت"
+            else -> "الحد"
+        }
+
+    fun isoDate(now: LocalDateTime): String = now.format(DateTimeFormatter.ISO_LOCAL_DATE)
+}
+
+/** Recursive-descent arithmetic: + - * / and parentheses, nothing else. */
+private class ExpressionParser(private val src: String) {
+    private var pos = 0
+
+    fun parse(): Double {
+        val v = expr()
+        skip()
+        require(pos == src.length) { "trailing input" }
+        return v
+    }
+
+    private fun skip() {
+        while (pos < src.length && src[pos].isWhitespace()) pos++
+    }
+
+    private fun expr(): Double {
+        var v = term()
+        while (true) {
+            skip()
+            if (pos < src.length && (src[pos] == '+' || src[pos] == '-')) {
+                val op = src[pos++]
+                val r = term()
+                v = if (op == '+') v + r else v - r
+            } else return v
+        }
+    }
+
+    private fun term(): Double {
+        var v = factor()
+        while (true) {
+            skip()
+            if (pos < src.length && (src[pos] == '*' || src[pos] == '/')) {
+                val op = src[pos++]
+                val r = factor()
+                v = if (op == '*') v * r else v / r
+            } else return v
+        }
+    }
+
+    private fun factor(): Double {
+        skip()
+        if (pos < src.length && src[pos] == '(') {
+            pos++
+            val v = expr()
+            skip()
+            require(pos < src.length && src[pos] == ')') { "expected )" }
+            pos++
+            return v
+        }
+        val start = pos
+        while (pos < src.length && (src[pos].isDigit() || src[pos] == '.')) pos++
+        require(pos > start) { "expected number" }
+        return src.substring(start, pos).toDouble()
+    }
+}

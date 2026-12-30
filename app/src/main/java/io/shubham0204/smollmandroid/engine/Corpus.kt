@@ -4,6 +4,8 @@ import android.content.Context
 import kotlin.math.ln
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * The corpus: what Sanad knows, and nothing else.
@@ -195,5 +197,58 @@ object CorpusLoader {
             if (topics.isNotEmpty()) domains.add(Domain(domainName, topics))
         }
         return domains
+    }
+}
+
+/**
+ * The reader for the numbers the compute kinds use.
+ *
+ * It reads records, not sentences, and it reads them from wherever the app points it: the packaged
+ * seed asset here, and the live store once the memory package owns it. The engine never learns
+ * where they came from, which is the whole point of the seam.
+ *
+ * Two rules the file itself carries: a superseded record is never current, so it is dropped, and a
+ * record whose value is not a number is never silently turned into one.
+ */
+@Serializable
+data class FactRecord(
+    val id: String = "",
+    val subject: String = "",
+    val value: JsonElement? = null,
+    val unit: String = "",
+    val kind: String = "",
+    val source: String = "",
+    val date_verified: String = "",
+    val review_days: Int = 0,
+    val superseded: Boolean = false,
+)
+
+@Serializable
+data class FactFile(val version: Int = 1, val note: String = "", val facts: List<FactRecord> = emptyList())
+
+object FactsLoader {
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun load(context: Context): Map<String, Double> =
+        runCatching { context.assets.open("knowledge/facts.json").bufferedReader().use { it.readText() } }
+            .getOrNull()
+            ?.let { parse(it) }
+            ?: emptyMap()
+
+    fun loadFromDir(file: java.io.File): Map<String, Double> =
+        runCatching { file.readText() }.getOrNull()?.let { parse(it) } ?: emptyMap()
+
+    fun parse(text: String): Map<String, Double> {
+        val parsed = runCatching { json.decodeFromString<FactFile>(text) }.getOrNull() ?: return emptyMap()
+        val out = LinkedHashMap<String, Double>()
+        for (f in parsed.facts) {
+            if (f.superseded) continue
+            if (f.id.isBlank()) continue
+            val primitive = f.value as? JsonPrimitive ?: continue
+            val number = primitive.content.toDoubleOrNull() ?: continue
+            out[f.id] = number
+        }
+        return out
     }
 }

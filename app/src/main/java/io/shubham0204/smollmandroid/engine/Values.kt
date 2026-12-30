@@ -348,14 +348,15 @@ object Values {
                 if (rate != null) {
                     val price = n("price")
                     val cut = price * rate / 100.0
+                    val bonus = n("bonus")
                     out["price"] = fmtNum(price)
                     out["rate"] = fmtNum(rate)
                     out["cut"] = fmtNum(cut)
-                    // The «fee» slot holds the DiDi BONUS, not a deduction: it is credited to him on
-                    // the trip. net = price - commission + bonus. Subtracting it here made a 30 EGP
-                    // trip with a 12 bonus read 15.6 instead of 39.6.
-                    out["fee"] = fmtNum(n("fee"))
-                    out["net"] = fmtNum(price - cut + n("fee"))
+                    // The slot is «bonus», not «fee»: 8..16 EGP per trip is money credited to him,
+                    // never a deduction. net = price - commission + bonus. A field named fee holding
+                    // a bonus is what produced the sign error; the name moves with the arithmetic.
+                    out["bonus"] = fmtNum(bonus)
+                    out["net"] = fmtNum(price - cut + bonus)
                 }
             }
             "compare_platforms" -> {
@@ -363,7 +364,7 @@ object Values {
                 if (didiRate != null) {
                     val price = n("price")
                     val uberNet = price
-                    val didiNet = price - price * didiRate / 100.0 + n("fee")
+                    val didiNet = price - price * didiRate / 100.0 + n("bonus")
                     out["uber_net"] = fmtNum(uberNet)
                     out["didi_net"] = fmtNum(didiNet)
                     out["better"] = if (uberNet >= didiNet) "أوبر" else "ديدي"
@@ -382,9 +383,9 @@ object Values {
                 if (perKm != null) {
                     val fuel = n("km") * perKm
                     out["price"] = fmtNum(n("price"))
-                    out["fee"] = fmtNum(n("fee"))
+                    out["bonus"] = fmtNum(n("bonus"))
                     out["fuel"] = fmtNum(fuel)
-                    out["profit"] = fmtNum(n("price") + n("fee") - fuel)
+                    out["profit"] = fmtNum(n("price") + n("bonus") - fuel)
                 }
             }
             "trips_left" -> {
@@ -395,6 +396,104 @@ object Values {
                     out["left"] = fmtNum(left)
                     out["avg"] = fmtNum(avg)
                     out["trips"] = fmtNum(kotlin.math.ceil(left / avg))
+                }
+            }
+            // The offer and bonus kinds. They are arithmetic over named inputs like everything else:
+            // nothing here knows what a ride is, and every number arrives from the fact store.
+            "shift_length" -> {
+                val hours = facts["work.shift_hours"]
+                if (hours != null) out["hours"] = fmtNum(hours)
+            }
+            "uber_bonus_value" -> {
+                val amount = facts["work.uber_bonus_amount"]
+                val target = facts["work.uber_bonus_target"]
+                if (amount != null && target != null) {
+                    out["bonus"] = fmtNum(amount)
+                    out["target"] = fmtNum(target)
+                }
+            }
+            "uber_bonus_progress" -> {
+                val amount = facts["work.uber_bonus_amount"]
+                val target = facts["work.uber_bonus_target"]
+                if (amount != null && target != null) {
+                    val trips = n("trips")
+                    out["trips"] = fmtNum(trips)
+                    out["target"] = fmtNum(target)
+                    out["left_trips"] = fmtNum(maxOf(0.0, target - trips))
+                    out["bonus"] = fmtNum(amount)
+                }
+            }
+            "bonus_lost" -> {
+                val amount = facts["work.uber_bonus_amount"]
+                val target = facts["work.uber_bonus_target"]
+                if (amount != null && target != null) {
+                    out["left_trips"] = fmtNum(maxOf(0.0, target - n("trips")))
+                    out["bonus"] = fmtNum(amount)
+                }
+            }
+            "bonus_keep_going" -> {
+                val amount = facts["work.uber_bonus_amount"]
+                val target = facts["work.uber_bonus_target"]
+                if (amount != null && target != null) {
+                    val leftTrips = maxOf(0.0, target - n("trips"))
+                    val tripMinutes = n("trip_minutes")
+                    if (tripMinutes != 0.0) {
+                        val possible = kotlin.math.floor(n("minutes_left") / tripMinutes)
+                        out["left_trips"] = fmtNum(leftTrips)
+                        out["trips_possible"] = fmtNum(possible)
+                        out["bonus"] = fmtNum(amount)
+                        out["verdict"] =
+                            when {
+                                possible >= leftTrips -> "الوقت يكفي، كمّل"
+                                possible >= leftTrips - 1 -> "على الحد، كمّل بس متتأخرش"
+                                else -> "الوقت مش كافي، البونص هيتحقق بس لو طلعت بدري"
+                            }
+                    }
+                }
+            }
+            "didi_bonus_range" -> {
+                val low = facts["work.didi_bonus_low"]
+                val high = facts["work.didi_bonus_high"]
+                if (low != null && high != null) {
+                    out["low"] = fmtNum(low)
+                    out["high"] = fmtNum(high)
+                }
+            }
+            "didi_bonus_total" -> {
+                val low = facts["work.didi_bonus_low"]
+                val high = facts["work.didi_bonus_high"]
+                if (low != null && high != null) {
+                    val trips = n("trips")
+                    out["trips"] = fmtNum(trips)
+                    out["min_total"] = fmtNum(trips * low)
+                    out["max_total"] = fmtNum(trips * high)
+                }
+            }
+            "offer_bonus_gain" -> {
+                val amount = facts["work.uber_bonus_amount"]
+                val target = facts["work.uber_bonus_target"]
+                if (amount != null && target != null && target != 0.0 && n("km") != 0.0) {
+                    val price = n("price")
+                    val km = n("km")
+                    val perKm = price / km
+                    val share = amount / target
+                    val withBonus = (price + share) / km
+                    out["per_km"] = fmtNum(perKm)
+                    out["per_km_bonus"] = fmtNum(withBonus)
+                    out["delta"] = fmtNum(withBonus - perKm)
+                }
+            }
+            "bonus_all" -> {
+                val target = facts["work.uber_bonus_target"]
+                val amount = facts["work.uber_bonus_amount"]
+                val low = facts["work.didi_bonus_low"]
+                val high = facts["work.didi_bonus_high"]
+                if (target != null && amount != null && low != null && high != null) {
+                    out["trips"] = fmtNum(n("trips"))
+                    out["target"] = fmtNum(target)
+                    out["bonus"] = fmtNum(amount)
+                    out["low"] = fmtNum(low)
+                    out["high"] = fmtNum(high)
                 }
             }
         }

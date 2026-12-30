@@ -1,0 +1,597 @@
+{
+  "version": 1,
+  "kind": "context-test-vectors",
+  "language": "ar-eg",
+  "note": "اختبارات للقواعد. كل حالة: الحالة قبل الرسالة، الرسالة، والنتيجة المتوقعة. source=mosaab يعني الرسالة نفسها من كلام مصعب المسجل في الشات؛ eg-common يعني مصري شائع مألوف.",
+  "vectors": [
+    {
+      "id": "v01",
+      "shape": "s01_followup_more",
+      "state": {
+        "last_intent": "shift_end",
+        "last_intent_turn": 1,
+        "turn": 2
+      },
+      "text": "وكمان؟",
+      "expect": {
+        "action": "RESOLVE_LAST"
+      },
+      "source": "eg-common"
+    },
+    {
+      "id": "v02",
+      "shape": "s01_followup_more",
+      "state": {
+        "last_intent": "capabilities",
+        "last_intent_turn": 1,
+        "turn": 2
+      },
+      "text": "تمام . اللي بعدة",
+      "expect": {
+        "action": "RESOLVE_LAST"
+      },
+      "source": "mosaab"
+    },
+    {
+      "id": "v03",
+      "shape": "s02_followup_time",
+      "state": {
+        "last_intent": "shift_end",
+        "last_intent_turn": 1,
+        "turn": 2
+      },
+      "text": "امتى؟",
+      "expect": {
+        "action": "RESOLVE_LAST"
+      },
+      "source": "eg-common"
+    },
+    {
+      "id": "v04",
+      "shape": "s03_followup_reason",
+      "state": {
+        "last_intent": "daily_pay",
+        "last_intent_turn": 1,
+        "turn": 2,
+        "has_compute": true
+      },
+      "text": "ليه؟",
+      "expect": {
+        "action": "EXPLAIN_COMPUTE"
+      },
+      "source": "eg-common"
+    },
+    {
+      "id": "v05",
+      "shape": "s03_followup_reason",
+      "state": {
+        "last_intent": "greet_hello",
+        "last_intent_turn": 1,
+        "turn": 2,
+        "has_compute": false
+      },
+      "text": "ليه؟",
+      "expect": {
+        "action": "ASK"
+      },
+      "source": "eg-common"
+    },
+    {
+      "id": "v06",
+      "shape": "s04_slot_answer",
+      "state": {
+        "last_intent": "shift_end",
+        "last_intent_turn": 1,
+        "turn": 2,
+        "pending_slot": "hours",
+        "pending_type": "number"
+      },
+      "text": "8",
+      "expect": {
+        "action": "FILL_AND_RESOLVE",
+        "slot": "hours"
+      },
+      "source": "eg-common"
+    },
+    {
+      "id": "v07",
+      "shape": "s04_slot_answer",
+      "state": {
+        "last_intent": "shift_end",
+        "last_intent_turn": 1,
+        "turn": 2,
+        "pending_slot": "start",
+        "pending_type": "time"
+      },
+      "text": "2 العصر",
+      "expect": {
+        "action": "FILL_AND_RESOLVE",
+        "slot": "start"
+      },
+      "source": "eg-common"
+    },
+    {
+      "id": "v08",
+      "shape": "s04_slot_answer",
+      "state": {
+        "last_intent": "shift_end",
+        "last_intent_turn": 1,
+        "turn": 2,
+        "pending_slot": "hours",
+        "pending_type": "number"
+      },
+      "text": "بدأت الساعة 8 الصبح",
+      "expect": {
+        "action": "REASK_SLOT"
+      },
+      "source": "eg-common"
+    },
+    {
+      "id": "v09",
+      "shape": "s05_bare_object",
+      "state": {
+        "last_intent": "capabilities",
+        "last_intent_turn": 1,
+        "turn": 2
+      },
+      "text": "والردود",
+      "expect": {
+        "action": "CLEAR_AND_ROUTE"
+      },
+      "source": "mosaab"
+    },
+    {
+      "id": "v10",
+      "shape": "s06_pronoun",
+      "state": {
+        "last_intent": "hourly_rate",
+        "last_intent_turn": 1,
+        "turn": 2,
+        "entities": [
+          [
+            "الشيفت",
+            "m"
+          ],
+          [
+            "الأجرة",
+            "f"
+          ]
+        ]
+      },
+      "text": "هي كام؟",
+      "expect": {
+        "action": "RESOLVE_LAST",
+        "entity": "الأجرة"
+      },
+      "source": "eg-common"
+    },
+    {
+      "id": "v11",
+      "shape": "s06_pronoun",
+      "state": {
+        "last_intent": "daily_pay",
+        "last_intent_turn": 1,
+        "turn": 2,
+        "entities": [
+          [
+            "الشيفت",
+            "m"
+          ],
+          [
+            "الحساب",
+            "m"
+          ]
+        ]
+      },
+      "text": "هو كام؟",
+      "expect": {
+        "action": "ASK"
+      },
+      "source": "eg-common"
+    },
+    {
+      "id": "v12",
+      "shape": "s07_demonstrative",
+      "state": {
+        "last_intent": "overtime_pay",
+        "last_intent_turn": 1,
+        "turn": 2
+      },
+      "text": "ده كام لو اشتغلت ساعتين؟",
+      "expect": {
+        "action": "RESOLVE_LAST"
+      },
+      "source": "eg-common"
+    },
+    {
+      "id": "v13",
+      "shape": "s08_answer_with_question",
+      "state": {
+        "last_intent": "shift_end",
+        "last_intent_turn": 1,
+        "turn": 2,
+        "pending_slot": "start",
+        "pending_type": "time"
+      },
+      "text": "الوقت دلوقتي كام؟",
+      "expect": {
+        "action": "ANSWER_NEW_THEN_REASK"
+      },
+      "source": "mosaab"
+    },
+    {
+      "id": "v14",
+      "shape": "s09_correction",
+      "state": {
+        "last_intent": "shift_end",
+        "last_intent_turn": 1,
+        "turn": 2
+      },
+      "text": "لأ، مش كده، أنا بدأت 3",
+      "expect": {
+        "action": "REPAIR_SLOT"
+      },
+      "source": "mosaab"
+    },
+    {
+      "id": "v15",
+      "shape": "s09_correction",
+      "state": {
+        "last_intent": "shift_end",
+        "last_intent_turn": 1,
+        "turn": 2
+      },
+      "text": "لا ولا دة",
+      "expect": {
+        "action": "ASK"
+      },
+      "source": "mosaab"
+    },
+    {
+      "id": "v16",
+      "shape": "s10_clarification",
+      "state": {
+        "last_intent": "overtime_pay",
+        "last_intent_turn": 1,
+        "turn": 2,
+        "last_reply_kind": "ANSWER"
+      },
+      "text": "يعني إيه؟",
+      "expect": {
+        "action": "SIMPLIFY_LAST"
+      },
+      "source": "mosaab"
+    },
+    {
+      "id": "v17",
+      "shape": "s11_confirmation",
+      "state": {
+        "last_intent": "shift_end",
+        "last_intent_turn": 1,
+        "turn": 2,
+        "last_question_kind": "yesno"
+      },
+      "text": "أيوه",
+      "expect": {
+        "action": "CONFIRM_LAST"
+      },
+      "source": "eg-common"
+    },
+    {
+      "id": "v18",
+      "shape": "s11_confirmation",
+      "state": {
+        "last_intent": "shift_end",
+        "last_intent_turn": 1,
+        "turn": 2,
+        "last_question_kind": "slot",
+        "pending_slot": "hours",
+        "pending_type": "number"
+      },
+      "text": "أيوه",
+      "expect": {
+        "action": "REASK_SLOT"
+      },
+      "source": "eg-common"
+    },
+    {
+      "id": "v19",
+      "shape": "s12_change_and_return",
+      "state": {
+        "last_intent": "shift_end",
+        "last_intent_turn": 1,
+        "turn": 2
+      },
+      "text": "سيبك من ده، الوقت كام؟",
+      "expect": {
+        "action": "CLEAR_AND_ROUTE"
+      },
+      "source": "eg-common"
+    },
+    {
+      "id": "v20",
+      "shape": "s12_change_and_return",
+      "state": {
+        "last_intent": "time_now",
+        "last_intent_turn": 2,
+        "turn": 3,
+        "topic_stack": [
+          "shift_end"
+        ]
+      },
+      "text": "نرجع للشيفت",
+      "expect": {
+        "action": "POP_TOPIC",
+        "intent": "shift_end"
+      },
+      "source": "mosaab"
+    },
+    {
+      "id": "v21",
+      "shape": "s12_change_and_return",
+      "state": {
+        "last_intent": "time_now",
+        "last_intent_turn": 2,
+        "turn": 3,
+        "topic_stack": []
+      },
+      "text": "نرجع للشيفت",
+      "expect": {
+        "action": "ASK"
+      },
+      "source": "eg-common"
+    },
+    {
+      "id": "v22",
+      "shape": "ask_no_context",
+      "state": {
+        "last_intent": null,
+        "turn": 1
+      },
+      "text": "وكمان؟",
+      "expect": {
+        "action": "ASK"
+      },
+      "source": "eg-common"
+    },
+    {
+      "id": "v23",
+      "shape": "ask_stale",
+      "state": {
+        "last_intent": "shift_end",
+        "last_intent_turn": 1,
+        "turn": 6
+      },
+      "text": "امتى؟",
+      "expect": {
+        "action": "ASK"
+      },
+      "source": "eg-common"
+    },
+    {
+      "id": "v24",
+      "shape": "softener_shift",
+      "state": {
+        "last_intent": "capabilities",
+        "last_intent_turn": 1,
+        "turn": 2
+      },
+      "text": "طيب وازاي جهازي",
+      "expect": {
+        "action": "CLEAR_AND_ROUTE"
+      },
+      "source": "mosaab"
+    },
+    {
+      "id": "v25",
+      "shape": "repeat",
+      "state": {
+        "last_intent": "shift_end",
+        "last_intent_turn": 1,
+        "turn": 2,
+        "last_reply_kind": "ANSWER"
+      },
+      "text": "تاني",
+      "expect": {
+        "action": "REPEAT_LAST"
+      },
+      "source": "eg-common"
+    },
+    {
+      "id": "v26",
+      "shape": "s01_followup_more",
+      "state": {
+        "last_intent": "shift_end",
+        "last_intent_turn": 1,
+        "turn": 2
+      },
+      "text": "واضف اليها حزم وعدة طبقات من هذا القبيل",
+      "expect": {
+        "action": "PASS"
+      },
+      "source": "mosaab"
+    },
+    {
+      "id": "v27",
+      "shape": "bare_day",
+      "state": {
+        "last_intent": "daily_pay",
+        "last_intent_turn": 1,
+        "turn": 2,
+        "topic_slot_matches": "1",
+        "topic_slot": "day"
+      },
+      "text": "النهاردة",
+      "expect": {
+        "action": "FILL_FROM_TOPIC",
+        "slot": "day"
+      },
+      "source": "mosaab"
+    },
+    {
+      "id": "v28",
+      "shape": "bare_distance",
+      "state": {
+        "last_intent": "shift_distance",
+        "last_intent_turn": 1,
+        "turn": 2,
+        "topic_slot_matches": "1"
+      },
+      "text": "١٨٠ كم",
+      "expect": {
+        "action": "FILL_FROM_TOPIC"
+      },
+      "source": "mosaab"
+    },
+    {
+      "id": "v29",
+      "shape": "bare_number",
+      "state": {
+        "last_intent": "daily_pay",
+        "last_intent_turn": 1,
+        "turn": 2,
+        "slot_candidates": "many"
+      },
+      "text": "8",
+      "expect": {
+        "action": "ASK"
+      },
+      "source": "eg-common"
+    },
+    {
+      "id": "v30",
+      "shape": "bare_cost_item",
+      "state": {
+        "last_intent": "daily_pay",
+        "last_intent_turn": 1,
+        "turn": 2
+      },
+      "text": "والبنزين؟",
+      "expect": {
+        "action": "ASK_IF_NO_INTENT"
+      },
+      "source": "mosaab"
+    },
+    {
+      "id": "v31",
+      "shape": "fragment_noun",
+      "state": {
+        "last_intent": "capabilities",
+        "last_intent_turn": 1,
+        "turn": 2
+      },
+      "text": "الشيفت",
+      "expect": {
+        "action": "ASK_AFTER_GRACE"
+      },
+      "source": "mosaab"
+    },
+    {
+      "id": "v32",
+      "shape": "burst",
+      "state": {
+        "last_intent": "shift_end",
+        "last_intent_turn": 1,
+        "turn": 2,
+        "prev_was_fragment": true,
+        "within_burst": true
+      },
+      "text": "بدأت 2 العصر",
+      "expect": {
+        "action": "APPEND_BURST"
+      },
+      "source": "mosaab"
+    },
+    {
+      "id": "v33",
+      "shape": "burst_stop",
+      "state": {
+        "last_intent": "shift_end",
+        "last_intent_turn": 1,
+        "turn": 2,
+        "prev_was_fragment": true,
+        "within_burst": true
+      },
+      "text": "الوقت كام؟",
+      "expect": {
+        "action": "PASS"
+      },
+      "source": "mosaab"
+    },
+    {
+      "id": "v34",
+      "shape": "s11_confirmation",
+      "state": {
+        "last_intent": "shift_end",
+        "last_intent_turn": 1,
+        "turn": 2,
+        "last_question_kind": "yesno"
+      },
+      "text": "تما",
+      "expect": {
+        "action": "CONFIRM_LAST"
+      },
+      "source": "mosaab"
+    },
+    {
+      "id": "v35",
+      "shape": "burst",
+      "state": {
+        "last_intent": null,
+        "turn": 1,
+        "prev_was_fragment": false
+      },
+      "text": "8 ساعات",
+      "expect": {
+        "action": "ASK_AFTER_GRACE"
+      },
+      "source": "mosaab"
+    },
+    {
+      "id": "v36",
+      "shape": "burst_grace",
+      "state": {
+        "last_intent": "shift_end",
+        "last_intent_turn": 1,
+        "turn": 2,
+        "prev_was_fragment": true,
+        "within_burst": true,
+        "grace_pending": true
+      },
+      "text": "8 ساعات",
+      "expect": {
+        "action": "APPEND_BURST"
+      },
+      "source": "mosaab"
+    },
+    {
+      "id": "v37",
+      "shape": "s11_confirmation",
+      "state": {
+        "last_intent": "shift_end",
+        "last_intent_turn": 1,
+        "turn": 2,
+        "last_question_kind": "yesno"
+      },
+      "text": "تمااام",
+      "expect": {
+        "action": "CONFIRM_LAST"
+      },
+      "source": "mosaab"
+    },
+    {
+      "id": "v38",
+      "shape": "s09_correction",
+      "state": {
+        "last_intent": "shift_end",
+        "last_intent_turn": 1,
+        "turn": 2
+      },
+      "text": "طلعلي رسالة التطبيق لا يتوافق مع هاتفك",
+      "expect": {
+        "action": "PASS"
+      },
+      "source": "mosaab"
+    }
+  ]
+}

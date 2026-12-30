@@ -1,0 +1,122 @@
+name: Unit tests
+
+# A gate that always finishes.
+#
+# The APK workflow races: its concurrency group is per ref with cancel-in-progress, which is right
+# for publishing an APK and wrong for a gate. With several agents pushing to main every few minutes,
+# every run is killed by the next push before it reaches the tests, so the gate reported nothing while
+# looking like it was checking something. This workflow has its own group and never cancels, so one
+# leg always runs to a verdict.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: unit-tests-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    # The schema step below pushes what the build emitted back to the branch. The token is the
+    # job's own, it dies with the run, and it is scoped to this repository.
+    permissions:
+      contents: write
+    name: testDebugUnitTest
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Checkout with llama.cpp submodules
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      # The storage lint lives at the repo root once its branch merges; until then this step must not
+      # fail a tree that simply does not have it yet.
+      - name: Storage lint, when present
+        run: |
+          if [ -f room_lint.py ]; then
+            python3 room_lint.py .
+            if [ -f tx_inherited_audit.py ]; then
+              python3 tx_inherited_audit.py .
+            else
+              echo "tx_inherited_audit.py is not on this tree yet - skipping, not failing"
+            fi
+          else
+            echo "room_lint.py is not on this tree yet - skipping, not failing"
+          fi
+
+      - name: Unit tests
+        run: |
+          chmod +x gradlew
+          set +e
+          ./gradlew :app:testDebugUnitTest --no-daemon > /tmp/test.log 2>&1
+          STATUS=$?
+          set -e
+          echo "--- compiler errors"
+          grep -E "^e: |error:" /tmp/test.log | head -40 || true
+          echo "--- failing tests"
+          grep -E "FAILED|Tests run:|FAILURE:|What went wrong" /tmp/test.log | head -60 || true
+          echo "--- last lines"
+          tail -25 /tmp/test.log
+          exit $STATUS
+
+      # The Room schema is emitted by ksp during the compile above. Artifacts are not readable
+      # from here, but the job log is, so the DDL Room itself generated is printed where a person
+      # writing the migration can copy it instead of hand-writing it.
+      - name: Memory schema DDL, when present
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, json
+          # Room writes <schemaLocation>/<database class>/<version>.json, so the json files are one
+          # level down. A flat glob finds nothing and reports success, which is how a schema can be
+          # emitted and still look absent.
+          files = sorted(glob.glob("app/schemas/**/*.json", recursive=True))
+          if not files:
+              print("no app/schemas/**/*.json on this tree yet - nothing to print")
+          for f in files:
+              db = json.load(open(f))["database"]
+              print(f"SCHEMA {f} version={db['version']} identity={db['identityHash']}")
+              for e in db["entities"]:
+                  print(f"TABLE {e['tableName']} :: {e['createSql']}")
+          PY
+
+      # The migration has to be written against Room's own output, so the emitted schema goes back
+      # into the tree from the build that produced it. A file copied out of a log is a copy, and a
+      # copy that drifts is a migration tested against something that is not the thing.
+      - name: Commit the emitted Room schema
+        if: always()
+        continue-on-error: true
+        run: |
+          if [ -z "$(find app/schemas -name '*.json' 2>/dev/null | head -1)" ]; then
+            echo "no schema emitted on this tree - nothing to commit"
+            exit 0
+          fi
+          git config user.name "sanad-ci"
+          git config user.email "sanad-ci@users.noreply.github.com"
+          git add app/schemas
+          if git diff --cached --quiet; then
+            echo "schema already in the tree - nothing to commit"
+            exit 0
+          fi
+          git commit -m "Room schema, as the build emitted it [skip ci]"
+          git push origin "HEAD:${{ github.head_ref || github.ref_name }}"
+
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-report
+          path: app/build/reports/tests/testDebugUnitTest
+          if-no-files-found: ignore

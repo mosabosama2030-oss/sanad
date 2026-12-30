@@ -524,6 +524,57 @@ fun main(args: Array<String>) {
         f.store.bonuses().size == before && r.segments.isNotEmpty()
     }
 
+    // ---------------------------------------------------------------- promo conditions
+    check("his conditions are kept word for word beside what we could read") {
+        val f = Fx(day)
+        f.say("فيه عرض ١٢ رحلة بـ٩٥ جنيه بشرط المشوار يكون أكتر من ٥ كيلو")
+        val b = f.store.bonuses().first { it.targetCount == 12 }
+        b.conditionsText.contains("أكتر من") && b.conditions.contains("min_km:5") && b.unparsed.isEmpty()
+    }
+    check("a trip below his condition is skipped and the skip is written down") {
+        val f = Fx(day)
+        f.say("فيه عرض ١٢ رحلة بـ٩٥ جنيه بشرط المشوار يكون أكتر من ٥ كيلو")
+        val b = f.store.bonuses().first { it.targetCount == 12 }
+        val v = Promos.countTrip(f.store, b.key, Promos.Trip(km = 3.0, price = 95.0), ts(day, 10), day)
+        !v.counted && v.reason.contains("مسافة") && f.store.promoTrips(b.key).single().counted == false &&
+            f.store.bonus(b.key)!!.progressCount == 0
+    }
+    check("a trip that meets his condition counts, and the count is visible") {
+        val f = Fx(day)
+        f.say("فيه عرض ١٢ رحلة بـ٩٥ جنيه بشرط المشوار يكون أكتر من ٥ كيلو")
+        val b = f.store.bonuses().first { it.targetCount == 12 }
+        val v = Promos.countTrip(f.store, b.key, Promos.Trip(km = 8.0, price = 95.0), ts(day, 10), day)
+        v.counted && f.store.bonus(b.key)!!.progressCount == 1 && f.store.promoTrips(b.key).single().counted
+    }
+    check("a condition it cannot read is asked about, not ignored") {
+        val f = Fx(day)
+        f.say("فيه عرض ١٢ رحلة بـ٩٥ جنيه بشرط مايكونش مشوار طويل")
+        val b = f.store.bonuses().first { it.targetCount == 12 }
+        val v = Promos.countTrip(f.store, b.key, Promos.Trip(km = 8.0), ts(day, 10), day)
+        b.unparsed.isNotEmpty() && !v.counted && v.question != null && f.store.bonus(b.key)!!.progressCount == 0
+    }
+
+    check("an index that throws halfway leaves no chunks and no chunk summaries") {
+        val f = Fx(day)
+        val r = f.say((1..9).joinToString(". ") { "بند رقم $it عن مصاريف الشهر" } + ".")
+        val faulty = object : MemoryStore by f.store {
+            override fun insertChunk(c: Chunk): Long = if (f.store.chunksOf("docx").size >= 2) throw IllegalStateException("boom") else f.store.insertChunk(c)
+        }
+        val threw = try { f.mem.chunkingPack.index(faulty, "docx", r.segments); false } catch (e: IllegalStateException) { true }
+        threw && f.store.chunksOf("docx").isEmpty() && f.store.chunkSummaries("docx").isEmpty() &&
+            f.store.segmentsOfMessage(r.segments.first().messageUid).isNotEmpty()
+    }
+    check("the document is still capturable and indexable after a failed index") {
+        val f = Fx(day)
+        val r = f.say((1..9).joinToString(". ") { "بند رقم $it عن مصاريف الشهر" } + ".")
+        val faulty = object : MemoryStore by f.store {
+            override fun insertChunkSummary(s: ChunkSummary): Long = throw IllegalStateException("boom")
+        }
+        try { f.mem.chunkingPack.index(faulty, "docx", r.segments) } catch (e: IllegalStateException) { }
+        val (chunks, level0) = f.mem.indexLongText(1, "docx", r.segments)
+        chunks > 0 && level0 == chunks && f.store.chunksOf("docx").isNotEmpty()
+    }
+
     println()
     println("passed=$passed failed=$failed")
     if (failures.isNotEmpty()) {

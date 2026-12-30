@@ -51,11 +51,11 @@ class EntityResolver(private val store: MemoryStore) {
      * Resolve a surface form to one entity, merging variants rather than creating near-duplicates:
      * المعادي and المعادى, مصعب and مصعب., فليت كوماندر and فليت كوماندر.
      */
-    fun resolve(surface: String, type: String, day: String, ts: Long): Entity =
+    fun resolve(surface: String, type: String, day: String, ts: Long): MemoryEntity =
         store.transaction { resolveIn(surface, type, day, ts) }
 
     // tx-inherited: resolve() opens the transaction and calls this
-    private fun resolveIn(surface: String, type: String, day: String, ts: Long): Entity {
+    private fun resolveIn(surface: String, type: String, day: String, ts: Long): MemoryEntity {
         val key = if (type == "day") "day:$surface" else type + ":" + Text.slug(surface)
         store.entity(key)?.let { e ->
             store.updateEntity(e.copy(lastSeen = day, mentions = e.mentions + 1))
@@ -75,7 +75,7 @@ class EntityResolver(private val store: MemoryStore) {
                 }
             }
         }
-        val created = Entity(key = key, type = type, name = surface, aliases = "", firstSeen = day, lastSeen = day, mentions = 1)
+        val created = MemoryEntity(key = key, type = type, name = surface, aliases = "", firstSeen = day, lastSeen = day, mentions = 1)
         val id = store.insertEntity(created)
         return created.copy(id = id)
     }

@@ -49,8 +49,8 @@ class Capture(
      * the relations that used them as evidence, the chunks that grouped them and any summary that
      * quoted them. Deleting the conversation and keeping the words would make the settings screen lie.
      */
-    fun onChatDeleted(chatId: Long): Int = store.transaction {
-        val ids = store.segmentsOfChat(chatId).map { it.id }
+    fun onChatDeleted(chatId: Long, pageSize: Int = DELETE_PAGE): Int = store.transaction {
+        val ids = Deletion.allIdsOfChat(store, chatId, pageSize)
         if (ids.isEmpty()) return@transaction 0
         Deletion.removeSegments(store, ids)
         ids.size
@@ -332,6 +332,9 @@ class Capture(
     }
 
     companion object {
+        /** Paging for a destructive read: it loops until a page comes back short, never stops at one. */
+        const val DELETE_PAGE = 5000
+
         private val QUESTION_WORDS =
             setOf("ايه", "إيه", "كام", "امتي", "امتى", "فين", "مين", "ليه", "ازاي", "إزاي", "هل", "هو", "هي",
                 "عايز", "ينفع", "ممكن", "قد", "أنهي", "انهي", "كام؟")

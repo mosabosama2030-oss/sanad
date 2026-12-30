@@ -7,7 +7,11 @@
  * screen promising something untrue.
  *
  * So: wrap it in store.transaction { } — no exceptions, and a new write path without one is a bug,
- * not a style choice. Every wrapped path has a rollback test in the harness: it throws halfway and
+ * not a style choice.
+ *
+ * And: a limit belongs on a read for display, never on a read that feeds a delete. A bounded read
+ * that feeds a destructive path is a silent partial delete waiting for a table to get big enough —
+ * the caller reports success and the rows past the limit are still there. Every wrapped path has a rollback test in the harness: it throws halfway and
  * asserts the store reads exactly as it did before.
  */
 package io.shubham0204.smollmandroid.memory
@@ -102,7 +106,7 @@ data class FactVersion(
 )
 
 @Serializable
-data class Entity(
+data class MemoryEntity(
     val id: Long = 0,
     val key: String = "",
     val type: String = "thing",

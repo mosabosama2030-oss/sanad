@@ -1,5 +1,7 @@
 package io.shubham0204.smollmandroid.memory
 
+import io.shubham0204.smollmandroid.memory.Segment
+
 /**
  * Deleting something means deleting it everywhere it reached: the segments, the tags, the mentions,
  * the relations that used a segment as evidence, the chunks that grouped it and any summary that
@@ -28,9 +30,40 @@ object Deletion {
         removeSegments(store, ids)
     }
 
-    fun removeTopic(store: MemoryStore, topic: String, limit: Int = 5000): Int = store.transaction {
-        val ids = store.segmentsBetween(0, Long.MAX_VALUE, limit).filter { it.topic == topic }.map { it.id }
-        removeSegments(store, ids)
+    fun removeTopic(store: MemoryStore, topic: String, pageSize: Int = 5000): Int = store.transaction {
+        removeSegments(store, allIds(store, pageSize, chatId = -1) { it.topic == topic })
+    }
+
+    /**
+     * Every id a destructive path has to cover, paged until the pages run out.
+     *
+     * A limit belongs on a read for display. A limit on a read that feeds a delete is a silent
+     * partial delete waiting for a table to get big enough: the caller reports success, the rows
+     * past the limit are still there, and nothing says so. The cursor is the timestamp, and ids are
+     * deduplicated, so a run of segments sharing one timestamp cannot loop forever.
+     */
+    fun allIdsOfChat(store: MemoryStore, chatId: Long, pageSize: Int = 5000): List<Long> =
+        allIds(store, pageSize, chatId) { true }
+
+    private fun allIds(store: MemoryStore, pageSize: Int, chatId: Long, keep: (Segment) -> Boolean): List<Long> {
+        val ids = ArrayList<Long>()
+        val seen = HashSet<Long>()
+        var from = 0L
+        while (true) {
+            val page = store.segmentsBetween(from, Long.MAX_VALUE, pageSize, chatId)
+            if (page.isEmpty()) break
+            var fresh = 0
+            for (s in page) {
+                if (s.id in seen) continue
+                seen.add(s.id)
+                fresh++
+                if (keep(s)) ids.add(s.id)
+            }
+            if (fresh == 0) break
+            from = page.last().ts
+            if (page.size < pageSize) break
+        }
+        return ids
     }
 
     fun removeFact(store: MemoryStore, key: String): Boolean = store.transaction {

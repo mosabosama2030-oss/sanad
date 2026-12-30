@@ -153,7 +153,11 @@
       "source": "محسوبة: 1000 صافي + 500 إيجار + 300 بنزين",
       "date_verified": "2026-12-26",
       "review_days": 30,
-      "derived_from": ["work.target_net_per_shift", "work.car_rent_per_shift", "work.fuel_per_shift"]
+      "derived_from": [
+        "work.target_net_per_shift",
+        "work.car_rent_per_shift",
+        "work.fuel_per_shift"
+      ]
     },
     {
       "id": "work.per_hour",
@@ -164,7 +168,10 @@
       "source": "محسوبة: 1800 ÷ 8 ساعات",
       "date_verified": "2026-12-26",
       "review_days": 30,
-      "derived_from": ["work.gross_per_shift", "work.shift_hours"]
+      "derived_from": [
+        "work.gross_per_shift",
+        "work.shift_hours"
+      ]
     },
     {
       "id": "work.per_km",
@@ -175,7 +182,10 @@
       "source": "محسوبة: 1800 ÷ 200 كم",
       "date_verified": "2026-12-26",
       "review_days": 30,
-      "derived_from": ["work.gross_per_shift", "work.shift_km_allowance"]
+      "derived_from": [
+        "work.gross_per_shift",
+        "work.shift_km_allowance"
+      ]
     },
     {
       "id": "work.fuel_includes_cng",
@@ -220,6 +230,46 @@
       "date_verified": "2026-12-26",
       "review_days": 7,
       "ask": "إيه نسبة المشي الفاضي اللي تعتبرها مقبولة في الشيفت؟"
+    },
+    {
+      "id": "work.uber_bonus_target",
+      "subject": "عدد رحلات بونص أوبر",
+      "value": 10,
+      "unit": "رحلة",
+      "kind": "stated",
+      "source": "كلامه 30 ديسمبر 2026: «١٠٠ على ١٠ رحلات» — الهدف لكل حساب لوحده",
+      "date_verified": "2026-12-30",
+      "review_days": 180
+    },
+    {
+      "id": "work.uber_bonus_amount",
+      "subject": "قيمة بونص أوبر",
+      "value": 100,
+      "unit": "EGP",
+      "kind": "stated",
+      "source": "كلامه 30 ديسمبر 2026: «١٠٠ على ١٠ رحلات» — بونص مش عمولة، لكل حساب لوحده، وممكن ميتحققش",
+      "date_verified": "2026-12-30",
+      "review_days": 180
+    },
+    {
+      "id": "work.didi_bonus_low",
+      "subject": "أقل بونص ديدي للرحلة",
+      "value": 8,
+      "unit": "EGP",
+      "kind": "stated",
+      "source": "كلامه 30 ديسمبر 2026: «بونص على كل رحلة من ٨ جنيه لحد ١٦» — بيتغير حسب ساعة العرض",
+      "date_verified": "2026-12-30",
+      "review_days": 180
+    },
+    {
+      "id": "work.didi_bonus_high",
+      "subject": "أعلى بونص ديدي للرحلة",
+      "value": 16,
+      "unit": "EGP",
+      "kind": "stated",
+      "source": "كلامه 30 ديسمبر 2026: «بونص على كل رحلة من ٨ جنيه لحد ١٦» — بيتغير حسب ساعة العرض",
+      "date_verified": "2026-12-30",
+      "review_days": 180
     }
   ]
 }

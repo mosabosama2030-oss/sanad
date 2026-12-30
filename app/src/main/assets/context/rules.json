@@ -377,12 +377,15 @@
           "bare_distance",
           "bare_duration"
         ],
-        "has_last_intent": false
+        "has_last_intent": false,
+        "has_question_word": false,
+        "short_message": true
       },
       "then": {
         "action": "ASK_AFTER_GRACE",
         "ask": "ده بتاع إيه؟ مفيش موضوع قبل كده.",
-        "delay_ms": 2000
+        "delay_ms": 2000,
+        "note": " — وشرطين كمان: جزء يعني قصير ومفيهوش أداة سؤال. سؤال كامل فيه قيمة ومدة مش جزء"
       }
     },
     {

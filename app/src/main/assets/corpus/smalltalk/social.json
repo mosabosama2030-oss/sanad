@@ -33,6 +33,54 @@
         {
           "text": "ميرسي",
           "dialect": "eg"
+        },
+        {
+          "text": "شكرا يا سند",
+          "dialect": "eg"
+        },
+        {
+          "text": "متشكر جدا",
+          "dialect": "eg"
+        },
+        {
+          "text": "تسلم يا سند",
+          "dialect": "eg"
+        },
+        {
+          "text": "ربنا يخليك",
+          "dialect": "eg"
+        },
+        {
+          "text": "شكرا ليك",
+          "dialect": "eg"
+        },
+        {
+          "text": "ميرسي جدا",
+          "dialect": "eg"
+        },
+        {
+          "text": "ألف شكر يا سند",
+          "dialect": "eg"
+        },
+        {
+          "text": "الله ينور",
+          "dialect": "eg"
+        },
+        {
+          "text": "تمام شكرا",
+          "dialect": "eg"
+        },
+        {
+          "text": "شكرا على المساعدة",
+          "dialect": "eg"
+        },
+        {
+          "text": "متشكرة",
+          "dialect": "eg"
+        },
+        {
+          "text": "أشكرك",
+          "dialect": "msa"
         }
       ],
       "keywords": {
@@ -46,7 +94,11 @@
         "ولا يهمك.",
         "تحت أمرك في أي وقت."
       ],
-      "brain": "smalltalk"
+      "brain": "smalltalk",
+      "not_forms": [
+        "جزاك الله خير",
+        "ربنا يكرمك"
+      ]
     },
     {
       "id": "goodbye",
@@ -75,13 +127,60 @@
         {
           "text": "انا ماشي",
           "dialect": "eg"
+        },
+        {
+          "text": "سلام يا سند",
+          "dialect": "eg"
+        },
+        {
+          "text": "يلا سلام",
+          "dialect": "eg"
+        },
+        {
+          "text": "أشوفك بعدين يا سند",
+          "dialect": "eg"
+        },
+        {
+          "text": "باي باي",
+          "dialect": "eg"
+        },
+        {
+          "text": "مع السلامة يا سند",
+          "dialect": "eg"
+        },
+        {
+          "text": "يلا باي",
+          "dialect": "eg"
+        },
+        {
+          "text": "أنا ماشي، سلام",
+          "dialect": "eg"
+        },
+        {
+          "text": "خلاص سلام",
+          "dialect": "eg"
+        },
+        {
+          "text": "أشوفك بكرة",
+          "dialect": "eg"
+        },
+        {
+          "text": "يلا أشوفك",
+          "dialect": "eg"
+        },
+        {
+          "text": "في أمان الله",
+          "dialect": "msa"
         }
       ],
       "replies": [
         "مع السلامة.",
         "أشوفك على خير."
       ],
-      "brain": "smalltalk"
+      "brain": "smalltalk",
+      "not_forms": [
+        "تصبح على خير"
+      ]
     },
     {
       "id": "joke",
@@ -105,6 +204,38 @@
         },
         {
           "text": "قول نكتة مصرية",
+          "dialect": "eg"
+        },
+        {
+          "text": "قولي نكتة يا سند",
+          "dialect": "eg"
+        },
+        {
+          "text": "نكتة جديدة",
+          "dialect": "eg"
+        },
+        {
+          "text": "ضحكني شوية",
+          "dialect": "eg"
+        },
+        {
+          "text": "عندك حاجة تضحك",
+          "dialect": "eg"
+        },
+        {
+          "text": "قولي حاجة تضحك",
+          "dialect": "eg"
+        },
+        {
+          "text": "نكتة قصيرة",
+          "dialect": "eg"
+        },
+        {
+          "text": "عايز أضحك",
+          "dialect": "eg"
+        },
+        {
+          "text": "قول نكتة يا سند",
           "dialect": "eg"
         }
       ],
@@ -138,6 +269,38 @@
         {
           "text": "جميل",
           "dialect": "eg"
+        },
+        {
+          "text": "انت شاطر يا سند",
+          "dialect": "eg"
+        },
+        {
+          "text": "برافو",
+          "dialect": "eg"
+        },
+        {
+          "text": "شغل جميل",
+          "dialect": "eg"
+        },
+        {
+          "text": "حلو أوي",
+          "dialect": "eg"
+        },
+        {
+          "text": "عاش",
+          "dialect": "eg"
+        },
+        {
+          "text": "كده تمام",
+          "dialect": "eg"
+        },
+        {
+          "text": "إجابة صح",
+          "dialect": "eg"
+        },
+        {
+          "text": "شاطر",
+          "dialect": "eg"
         }
       ],
       "keywords": {
@@ -169,6 +332,30 @@
         {
           "text": "أنا آسف",
           "dialect": "msa"
+        },
+        {
+          "text": "آسف يا سند",
+          "dialect": "eg"
+        },
+        {
+          "text": "معلش يا سند",
+          "dialect": "eg"
+        },
+        {
+          "text": "اعذرني",
+          "dialect": "eg"
+        },
+        {
+          "text": "معلش غلطت",
+          "dialect": "eg"
+        },
+        {
+          "text": "آسف على الإزعاج",
+          "dialect": "eg"
+        },
+        {
+          "text": "أنا آسف يا سند",
+          "dialect": "eg"
         }
       ],
       "replies": [
@@ -180,7 +367,10 @@
         "اسف": 2.0,
         "آسف": 2.0
       },
-      "brain": "smalltalk"
+      "brain": "smalltalk",
+      "not_forms": [
+        "معلش احسب"
+      ]
     },
     {
       "id": "repeat_last",
@@ -201,6 +391,38 @@
         {
           "text": "اعد الرد",
           "dialect": "msa"
+        },
+        {
+          "text": "قولها تاني",
+          "dialect": "eg"
+        },
+        {
+          "text": "كرر آخر حاجة",
+          "dialect": "eg"
+        },
+        {
+          "text": "ماسمعتش",
+          "dialect": "eg"
+        },
+        {
+          "text": "ممكن تعيد",
+          "dialect": "eg"
+        },
+        {
+          "text": "إيه تاني",
+          "dialect": "eg"
+        },
+        {
+          "text": "أعد الرد تاني",
+          "dialect": "eg"
+        },
+        {
+          "text": "قول تاني يا سند",
+          "dialect": "eg"
+        },
+        {
+          "text": "مش سامع",
+          "dialect": "eg"
         }
       ],
       "keywords": {
@@ -239,6 +461,30 @@
         {
           "text": "خلاص كفاية",
           "dialect": "eg"
+        },
+        {
+          "text": "بطّل",
+          "dialect": "eg"
+        },
+        {
+          "text": "مش عايز أكمل",
+          "dialect": "eg"
+        },
+        {
+          "text": "سيبك من ده",
+          "dialect": "eg"
+        },
+        {
+          "text": "بلاش",
+          "dialect": "eg"
+        },
+        {
+          "text": "كفاية يا سند",
+          "dialect": "eg"
+        },
+        {
+          "text": "وقف الكلام",
+          "dialect": "eg"
         }
       ],
       "replies": [
@@ -250,7 +496,10 @@
         "بس": 1.0,
         "اسكت": 2.0
       },
-      "brain": "smalltalk"
+      "brain": "smalltalk",
+      "not_forms": [
+        "كفاية كام"
+      ]
     },
     {
       "id": "thanks_polite",
@@ -266,6 +515,30 @@
         },
         {
           "text": "الله يكرمك",
+          "dialect": "eg"
+        },
+        {
+          "text": "ربنا يبارك فيك",
+          "dialect": "eg"
+        },
+        {
+          "text": "ربنا يسعدك",
+          "dialect": "eg"
+        },
+        {
+          "text": "الله يكرمك يا سند",
+          "dialect": "eg"
+        },
+        {
+          "text": "جزاك الله خير يا سند",
+          "dialect": "eg"
+        },
+        {
+          "text": "ربنا يخليك يا سند",
+          "dialect": "eg"
+        },
+        {
+          "text": "تسلم يا رب",
           "dialect": "eg"
         }
       ],

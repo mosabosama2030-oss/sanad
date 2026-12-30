@@ -216,8 +216,10 @@ object MathText {
         var s = toAsciiDigits(text)
         s = s.replace("×", "*").replace("÷", "/").replace("−", "-")
         s = s.replace("٪", "%")
-        s = s.replace(Regex("\\bأس\\b"), "^")
-        s = s.replace(Regex("\\bاس\\b"), "^")
+        // \b is ASCII-only in Java regex, so it never matches between a space and an Arabic
+        // letter: «٣ أس ٢» stayed unparsed. The lookarounds say "not inside an Arabic word".
+        s = s.replace(Regex("(?<![\\u0600-\\u06ff])أس(?![\\u0600-\\u06ff])"), "^")
+        s = s.replace(Regex("(?<![\\u0600-\\u06ff])اس(?![\\u0600-\\u06ff])"), "^")
         s = s.replace("زائد", "+").replace("زايد", "+").replace("موجب", "+")
         s = s.replace("ناقص", "-").replace("سالب", "-").replace("طرح", "-")
         s = s.replace("مضروب في", "*").replace("ضرب", "*")
@@ -240,7 +242,7 @@ object ArabicNumberWords {
     private val UNITS =
         mapOf(
             "صفر" to 0L, "واحد" to 1L, "واحدة" to 1L, "واحده" to 1L, "اتنين" to 2L, "اثنين" to 2L,
-            "تلاتة" to 3L, "تلاته" to 3L, "تلات" to 3L, "ثلاثة" to 3L, "ثلاثه" to 3L, "اربعة" to 4L, "اربعه" to 4L,
+            "تلاتة" to 3L, "تلاته" to 3L, "ثلاثة" to 3L, "ثلاثه" to 3L, "اربعة" to 4L, "اربعه" to 4L,
             "خمسة" to 5L, "خمسه" to 5L, "ستة" to 6L, "سته" to 6L, "سبعة" to 7L, "سبعه" to 7L,
             "تمانية" to 8L, "تمانيه" to 8L, "ثمانية" to 8L, "تسعة" to 9L, "تسعه" to 9L,
             "عشرة" to 10L, "عشره" to 10L, "احداشر" to 11L, "حداشر" to 11L, "اتناشر" to 12L,
@@ -248,11 +250,7 @@ object ArabicNumberWords {
             "ستين" to 60L, "سبعين" to 70L, "تمانين" to 80L, "تسعين" to 90L,
         )
     private val HUNDREDS = mapOf("مية" to 100L, "ميه" to 100L, "مائة" to 100L, "مئه" to 100L)
-    private val THOUSANDS =
-        mapOf(
-            "الف" to 1000L, "ألف" to 1000L, "الاف" to 1000L, "آلاف" to 1000L,
-            "تلاف" to 1000L, "تالاف" to 1000L,
-        )
+    private val THOUSANDS = mapOf("الف" to 1000L, "ألف" to 1000L, "الاف" to 1000L, "آلاف" to 1000L)
 
     /** «مية وخمسين» -> 150, «تلات تلاف» -> 3000. Returns null when no word is a number. */
     fun parse(text: String): Long? {

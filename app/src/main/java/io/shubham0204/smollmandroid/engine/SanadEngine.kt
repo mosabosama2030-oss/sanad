@@ -70,7 +70,10 @@ class SanadEngine(private val domains: List<Domain>) {
         val trace = ArrayList<TraceStep>()
         val norm = ArabicText.normalise(text)
         trace.add(TraceStep("normalise", norm))
-        if (norm.isEmpty()) return fallback(state, trace, "empty")
+        if (norm.isEmpty()) {
+            val (reply, _) = fallback(state, trace, "empty")
+            return Answer(reply, null, null, trace)
+        }
 
         // ---- the maths brain gets first refusal: it computes, it never guesses
         MathBrain.solve(text)?.let { m ->

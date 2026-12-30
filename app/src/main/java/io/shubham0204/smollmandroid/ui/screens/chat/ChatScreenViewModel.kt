@@ -58,6 +58,7 @@ import io.shubham0204.smollmandroid.ui.screens.manage_asr.SETTING_KEY_SPEECH2TEX
 import io.shubham0204.smollmandroid.ui.screens.manage_asr.availableASRModels
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
+import io.shubham0204.smollmandroid.memory.MemoryBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -805,7 +806,18 @@ class ChatScreenViewModel(
         // These were three separate writes, so a crash between them left a chat marked as used with
         // no message in it, or a task still holding the previous turn.
         chat.dateUsed = Date()
-        appDB.beginUserTurn(chat, query, addMessageToDB)
+        val userRow = appDB.beginUserTurn(chat, query, addMessageToDB)
+        if (userRow != null) {
+            // Memory is told about the row insertMessage handed back, never about "the newest row
+            // in the chat". Every store call blocks, so this runs on IO and never on the thread
+            // that drew the screen; a question it wants to ask comes back as a message to show.
+            viewModelScope.launch(Dispatchers.IO) {
+                val asked = MemoryBridge.onUserMessage(
+                    chat.id, userRow.id, userRow.uid, userRow.message, userRow.createdAt,
+                )
+                if (asked != null) appDB.addAssistantMessage(chat.id, asked)
+            }
+        }
         if (uiState.value.engineMode) {
             answerWithCorpusEngine(chat, query)
         } else {
@@ -816,9 +828,19 @@ class ChatScreenViewModel(
     /** The corpus engine answers here: deterministic, offline, no model file involved. */
     private fun answerWithCorpusEngine(chat: Chat, query: String) {
         viewModelScope.launch {
-            val state = dialogueStates.getOrPut(chat.id) { DialogueState() }
-            val answer = withContext(Dispatchers.Default) { sanadEngine.respond(query, state) }
-            appDB.addAssistantMessage(chat.id, answer.reply.text)
+            // Memory first: it answers when it is holding a contradiction or when this message is
+            // the answer to a question it asked. null means it has nothing, and the engine answers
+            // as usual. Nothing on this path touches the network.
+            val remembered = withContext(Dispatchers.IO) { MemoryBridge.handle(chat.id, query) }
+            val text =
+                remembered ?: run {
+                    val state = dialogueStates.getOrPut(chat.id) { DialogueState() }
+                    withContext(Dispatchers.Default) { sanadEngine.respond(query, state).reply.text }
+                }
+            val reply = appDB.addAssistantMessage(chat.id, text)
+            withContext(Dispatchers.IO) {
+                MemoryBridge.onAssistantReply(chat.id, reply.id, reply.uid, reply.message, reply.createdAt)
+            }
         }
     }
 

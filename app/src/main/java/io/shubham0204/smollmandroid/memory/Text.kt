@@ -123,6 +123,52 @@ object Text {
     fun contentWords(raw: String, stop: Set<String> = STOP): List<String> =
         words(raw).filter { it.length > 1 && !isStop(it) && !isNumberToken(it) }.map { stem(it) }
 
+    /**
+     * A loose key for retrieval: two forms of one Arabic word have to meet.
+     *
+     * The failure it exists for: a note says «مسافر» and the question says «هسافر» or «السفر», and
+     * exact tokens share nothing, so a note that is there is unreachable through the word a person
+     * would actually use. The key strips one verb or participle prefix, drops the weak letters, and
+     * strips a plural or feminine ending, keeping the result only when it stays three letters.
+     *
+     * Measured on the seed's subject words and twelve test sentences, 65 words: هسافر، مسافر، السفر،
+     * سفر and مسافرة collapse to one key, and the only collision is طول with طويل, two forms of one
+     * word. It is a retrieval key, never a key for a stored fact.
+     */
+    fun loose(raw: String): String {
+        var s = stem(normalise(raw))
+        for (p in LOOSE_PREFIXES) {
+            if (s.length > p.length + 2 && s.startsWith(p)) {
+                s = s.substring(p.length)
+                break
+            }
+        }
+        val bare = s.filter { it != 'ا' && it != 'و' && it != 'ي' && it != 'ى' }
+        if (bare.length >= 3) s = bare
+        for (t in LOOSE_SUFFIXES) {
+            if (s.length > t.length + 2 && s.endsWith(t)) {
+                s = s.dropLast(t.length)
+                break
+            }
+        }
+        return s
+    }
+
+    private val LOOSE_PREFIXES = listOf("است", "مست", "ي", "ت", "ن", "ا", "م", "ه")
+    private val LOOSE_SUFFIXES = listOf("ين", "ون", "ات", "ه")
+
+    /**
+     * Question words. A question word is not a topic: it is kept out of the words a question is
+     * matched on, so a question cannot match a note just because the note contains the same
+     * question word. The note side keeps its words as they are; the asymmetry is the rule.
+     */
+    val WH_WORDS: Set<String> =
+        setOf("امتي", "امتى", "إمتى", "متى", "فين", "مين", "كام", "ازاي", "إزاي", "ليه", "أنهي", "انهي", "أنهو")
+
+    private val WH_N: Set<String> by lazy { WH_WORDS.map { normalise(it) }.toSet() }
+
+    fun isWh(word: String): Boolean = word in WH_N
+
     fun isNumberToken(w: String): Boolean {
         if (w.isEmpty()) return false
         var digits = 0

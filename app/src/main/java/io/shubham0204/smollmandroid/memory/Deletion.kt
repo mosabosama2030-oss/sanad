@@ -25,7 +25,25 @@ object Deletion {
     }
 
     /** Everything said about one entity or one topic, gone from the store and from what quotes it. */
-    fun removeEntity(store: MemoryStore, entityKey: String): Int = store.transaction {
+    /**
+     * The key behind what the screen showed him.
+     *
+     * A key carries its type prefix and is taken as it is. A bare name is what the people list
+     * shows, so it is resolved against the people by name, key or alias: the row he tapped is the
+     * row that goes, and a name that matches nothing deletes nothing instead of guessing.
+     */
+    fun entityKeyFor(store: MemoryStore, ref: String): String? {
+        val trimmed = ref.trim()
+        if (trimmed.isEmpty()) return null
+        if (trimmed.contains(':')) return trimmed.takeIf { store.entity(it) != null }
+        val slug = Text.slug(trimmed)
+        val people = store.entitiesOfType("person")
+        people.firstOrNull { it.key == "person:$slug" }?.let { return it.key }
+        return people.firstOrNull { it.name == trimmed || it.aliasList().any { a -> Text.slug(a) == slug } }?.key
+    }
+
+    fun removeEntity(store: MemoryStore, entityKeyOrName: String): Int = store.transaction {
+        val entityKey = entityKeyFor(store, entityKeyOrName) ?: return@transaction 0
         val ids = store.mentionsOf(entityKey).map { it.segmentId }.distinct()
         store.deleteMentionsOf(entityKey)
         store.deleteRelationsOf(entityKey)

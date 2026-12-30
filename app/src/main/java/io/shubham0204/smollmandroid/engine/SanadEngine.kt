@@ -177,7 +177,11 @@ class SanadEngine(
             for (form in intent.normForms) {
                 val ft = ArabicText.tokens(form)
                 if (ft.size < 2 || ft.size > qTokens.size) continue
-                if (ft.size.toDouble() / qTokens.size < 0.6) continue
+                // A form that sits inside a longer sentence as a contiguous run is evidence even
+                // when it covers a quarter of it: «انت روبوت ولا انسان» carries «انت روبوت». The
+                // adversarial set is the guard against this becoming a matcher that answers
+                // anything, so the constant only moves with that set measured.
+                if (ft.size.toDouble() / qTokens.size < 0.25) continue
                 var hit = false
                 for (start in 0..(qTokens.size - ft.size)) {
                     if (qTokens.subList(start, start + ft.size) == ft) {

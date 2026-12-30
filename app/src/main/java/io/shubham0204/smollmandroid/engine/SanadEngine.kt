@@ -174,7 +174,14 @@ class SanadEngine(
         val norm = ArabicText.normalise(text)
         if (norm.isEmpty()) return MatchResult(null, 0.0, "empty")
 
-        corpus.exactMatches(norm).takeIf { it.isNotEmpty() }?.let {
+        // A not_form is a promise that this intent must not answer this message. It used to be
+        // checked only in the keyword stage, so «الشيفت بتاعي هيخلص الساعة كام» was answered by
+        // time_now through the contains stage, where its «الساعة كام» sits inside the sentence, and
+        // the shift question came back with the clock. It is now honoured here and in the contains
+        // stage, with one condition in that stage: see the note there.
+        corpus.exactMatches(norm).filterNot { id ->
+            corpus.byId[id]?.def?.not_forms?.any { ArabicText.normalise(it) in norm } == true
+        }.takeIf { it.isNotEmpty() }?.let {
             return MatchResult(corpus.byId.getValue(bestOf(it, corpus)), 1.0, "exact")
         }
 
@@ -191,6 +198,19 @@ class SanadEngine(
             for (form in intent.normForms) {
                 val ft = ArabicText.tokens(form)
                 if (ft.size < 2 || ft.size > qTokens.size) continue
+                // A not_form says "this form is not what the message means". It can only say that
+                // when it is NOT part of the form itself: hourly_rate's «سعر الساعة كام» contains
+                // its own not_form «الساعة كام», and blocking on that made a price question
+                // unanswerable. A not_form from outside the form («هيخلص» against time_now's
+                // «الساعة كام») still blocks, which is what stops a shift-end question answering
+                // with the clock.
+                val formTokens = ft.toSet()
+                val blockedHere =
+                    intent.def.not_forms.any { nf ->
+                        val n = ArabicText.normalise(nf)
+                        n.isNotEmpty() && n in norm && !formTokens.containsAll(ArabicText.tokens(n))
+                    }
+                if (blockedHere) continue
                 // A form that sits inside a longer sentence as a contiguous run is evidence even
                 // when it covers a quarter of it: «انت روبوت ولا انسان» carries «انت روبوت». The
                 // adversarial set is the guard against this becoming a matcher that answers

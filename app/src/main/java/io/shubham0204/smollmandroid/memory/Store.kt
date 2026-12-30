@@ -55,13 +55,14 @@ interface MemoryStore {
     fun promoTrips(bonusKey: String): List<PromoTrip>
     fun insertIncome(e: IncomeEntry): Long
     fun incomesOfDay(day: String): List<IncomeEntry>
+    fun allIncomes(limit: Int = 20000): List<IncomeEntry>
 
     // entities -------------------------------------------------------------------------------
-    fun insertEntity(e: Entity): Long
-    fun updateEntity(e: Entity)
-    fun entity(key: String): Entity?
-    fun entities(): List<Entity>
-    fun entitiesOfType(type: String): List<Entity>
+    fun insertEntity(e: MemoryEntity): Long
+    fun updateEntity(e: MemoryEntity)
+    fun entity(key: String): MemoryEntity?
+    fun entities(): List<MemoryEntity>
+    fun entitiesOfType(type: String): List<MemoryEntity>
     fun insertMention(m: Mention): Long
     fun mentionsOf(entityKey: String): List<Mention>
     fun mentionsInSegment(segmentId: Long): List<Mention>

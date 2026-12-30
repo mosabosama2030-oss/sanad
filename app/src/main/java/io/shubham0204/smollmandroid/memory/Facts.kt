@@ -27,7 +27,12 @@ class FactExtractor(known: List<Pair<String, String>>, private val units: Map<St
 
     /** Words too general to carry a quantity on their own. */
     private val GENERIC_SUBJECT_WORDS =
-        setOf("رحله", "رحلة", "مشوار", "حاجه", "حاجة", "وقت", "يوم", "شهر", "مره", "مرة", "حساب", "موضوع", "شي", "رقم")
+        setOf(
+            "رحله", "رحلة", "مشوار", "حاجه", "حاجة", "وقت", "يوم", "شهر", "مره", "مرة", "حساب", "موضوع", "شي", "رقم",
+            // words that name a category of money rather than a thing: «إيجار» in «إيجار الشقة الجديدة»
+            // is not the car rent, and binding it would overwrite what he actually pays
+            "ايجار", "سعر", "مصاريف", "تكلفه", "عموله", "بونص", "قيمه", "مبلغ", "عدد", "اجمالي", "صافي",
+        )
 
     /** normalised subject -> fact key, from the facts already in the store and from the seed. */
     private val knownSubjects: List<Pair<String, String>> =
@@ -66,8 +71,19 @@ class FactExtractor(known: List<Pair<String, String>>, private val units: Map<St
                 if (w in Text.STOP || w in Text.VERB_GLUE || w in Text.LEAD_FILLERS) continue
                 subjWords.add(w)
             }
-            val subjectRaw = subjWords.takeLast(4).joinToString(" ")
-            val knownKey = matchKnown(subjectRaw)
+            // The subject is the nearest words, not every word since the last number: «أنا في المعادي
+            // النهاردة والبنزين» must still find البنزين. Longest suffix that matches a known subject wins.
+            var subjectRaw = subjWords.takeLast(4).joinToString(" ")
+            var knownKey: String? = null
+            for (k in minOf(4, subjWords.size) downTo 1) {
+                val candidate = subjWords.takeLast(k).joinToString(" ")
+                val hit = matchKnown(candidate)
+                if (hit != null) {
+                    knownKey = hit
+                    subjectRaw = candidate
+                    break
+                }
+            }
             lastNumberEnd = t.end
 
             // A bare number on a generic word («الرحلة ٣٥») is not a fact about a subject we know:
@@ -95,6 +111,13 @@ class FactExtractor(known: List<Pair<String, String>>, private val units: Map<St
                 out.add(Extraction.Ask(value, "", displaySubject(subjectRaw), "رقم من غير وحدة"))
                 continue
             }
+            // Nothing matched. A short run can become a new subject; a clause cannot — truncating
+            // it would invent a subject with the identifying word dropped, so it is asked instead.
+            if (subjWords.size > 2) {
+                out.add(Extraction.Ask(value, unit, subjWords.joinToString(" "), "موضوع طويل ومش معروف"))
+                continue
+            }
+            subjectRaw = subjWords.joinToString(" ")
             val key = segment.topic + "." + Text.slug(subjectRaw)
             out.add(Extraction.Typed(key, displaySubject(subjectRaw), value, valueText, unit, segment.topic, 0.8))
         }
@@ -102,31 +125,48 @@ class FactExtractor(known: List<Pair<String, String>>, private val units: Map<St
     }
 
     /**
-     * Match what he said against the subjects already known. Containment counts: «البنزين» is the
-     * subject «البنزين في الشيفت». Two subjects matching equally well is not a match, it is a
-     * question, so an ambiguous subject returns null and the number becomes a note plus a question.
+     * Match what he said against the subjects already known.
+     *
+     * Every contiguous window of one to four words is tried, so a known subject at the front of a
+     * phrase is found as readily as one at the end. Two matched words are enough. A single word is
+     * only enough when it is the HEAD of the known subject — its first content word — and not a
+     * generic word: «المشوار» must not bind to «سعر المشوار في Uber», because binding to the wrong
+     * known subject silently supersedes a real value, which is worse than asking.
      */
-    private fun matchKnown(subjectRaw: String): String? {
-        if (subjectRaw.isEmpty()) return null
-        val n = Text.normalise(subjectRaw)
-        knownSubjects.firstOrNull { it.first == n }?.let { return it.second }
-        val a = Text.contentWords(n).toSet()
-        if (a.isEmpty()) return null
-        val scored = ArrayList<Triple<String, Double, Int>>()
-        for ((subj, key) in knownSubjects) {
-            val b = Text.contentWords(subj).toSet()
-            if (b.isEmpty()) continue
-            val overlap = a.intersect(b).size
-            if (overlap == 0) continue
-            val score = overlap.toDouble() / minOf(a.size, b.size).toDouble()
-            if (score >= 0.99) scored.add(Triple(key, score, b.size))
+    private fun matchKnown(run: String): String? {
+        if (run.isEmpty()) return null
+        val windows = ArrayList<String>()
+        val words = run.split(' ').filter { it.isNotEmpty() }
+        for (size in minOf(4, words.size) downTo 1) {
+            for (startIdx in 0..(words.size - size)) {
+                windows.add(words.subList(startIdx, startIdx + size).joinToString(" "))
+            }
         }
-        if (scored.isEmpty()) return null
-        scored.sortWith(compareByDescending<Triple<String, Double, Int>> { it.second }.thenBy { it.third }.thenBy { it.first })
-        val top = scored[0]
-        val second = scored.getOrNull(1)
-        if (second != null && second.third == top.third && second.second == top.second) return null
-        return top.first
+        val n = Text.normalise(run)
+        knownSubjects.firstOrNull { it.first == n }?.let { return it.second }
+        val runWords = Text.contentWords(n).size
+
+        var best: Triple<String, Int, Int>? = null // key, overlap, subject size
+        for (window in windows) {
+            val a = Text.contentWords(Text.normalise(window)).toSet()
+            if (a.isEmpty()) continue
+            for ((subj, key) in knownSubjects) {
+                val bWords = Text.contentWords(Text.normalise(subj))
+                val b = bWords.toSet()
+                if (b.isEmpty()) continue
+                val overlap = a.intersect(b).size
+                if (overlap == 0) continue
+                // One shared word only counts when the run IS that word («البنزين»). A phrase that
+                // merely starts with the head («إيجار الشقة الجديدة») is a different subject, and
+                // binding it would overwrite the rent he actually pays.
+                val allowed = overlap >= 2 ||
+                    (overlap == 1 && a.size == 1 && a.all { it == bWords.firstOrNull() && it !in GENERIC_SUBJECT_WORDS })
+                if (!allowed) continue
+                val better = best == null || overlap > best!!.second || (overlap == best!!.second && b.size < best!!.third)
+                if (better) best = Triple(key, overlap, b.size)
+            }
+        }
+        return best?.first
     }
 
     private fun displaySubject(norm: String): String = norm

@@ -111,8 +111,17 @@ object Text {
         return s
     }
 
+    /** The stop list is written the way a person writes it, so it is normalised once before use. */
+    private val STOP_N: Set<String> by lazy { STOP.map { normalise(it) }.toSet() }
+    private val LEAD_N: Set<String> by lazy { LEAD_FILLERS.map { normalise(it) }.toSet() }
+    private val VERB_N: Set<String> by lazy { VERB_GLUE.map { normalise(it) }.toSet() }
+
+    fun isStop(word: String): Boolean = word in STOP_N
+    fun isLead(word: String): Boolean = word in LEAD_N
+    fun isVerbGlue(word: String): Boolean = word in VERB_N
+
     fun contentWords(raw: String, stop: Set<String> = STOP): List<String> =
-        words(raw).filter { it.length > 1 && it !in stop && !isNumberToken(it) }.map { stem(it) }
+        words(raw).filter { it.length > 1 && !isStop(it) && !isNumberToken(it) }.map { stem(it) }
 
     fun isNumberToken(w: String): Boolean {
         if (w.isEmpty()) return false

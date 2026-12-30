@@ -12,6 +12,8 @@ import java.text.Normalizer
 object ArabicText {
 
     private val TASHKEEL = Regex("[\\u0610-\\u061a\\u064b-\\u065f\\u0670\\u06d6-\\u06ed]")
+    // ؟ ، ؛ ۔ ٪ and friends live inside the Arabic block, so they need naming explicitly
+    private val ARABIC_PUNCT = Regex("[\\u060c\\u061b\\u061f\\u066a-\\u066d\\u06d4\\u00ab\\u00bb]")
     private val PUNCT = Regex("[^\\w\\s\\u0600-\\u06ff]+")
     private val SPACES = Regex("\\s+")
     private val NUM_TOKEN = Regex("^\\d+(?:[.,]\\d+)?$")
@@ -45,6 +47,7 @@ object ArabicText {
         s = buildString {
             for (ch in s) append(if (ch in ARABIC_INDIC) ('0' + ARABIC_INDIC.indexOf(ch)) else ch)
         }
+        s = ARABIC_PUNCT.replace(s, " ")
         s = PUNCT.replace(s, " ")
         s = SPACES.replace(s, " ")
         return s.trim().lowercase()

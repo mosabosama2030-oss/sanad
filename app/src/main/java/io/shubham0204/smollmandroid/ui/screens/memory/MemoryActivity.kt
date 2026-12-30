@@ -136,7 +136,18 @@ class MemoryViewModel : ViewModel() {
                 try {
                     val logical = MemoryBridge.exportBackup(appSnapshot = "")
                     val tmp = File(context.cacheDir, "sanad-backup.zip")
-                    val manifest = BackupFiles.backup(context, tmp, logical)
+                    // Which build made this file, so a bad container can be traced back to one.
+                    @Suppress("DEPRECATION")
+                    val info = context.packageManager.getPackageInfo(context.packageName, 0)
+                    val manifest = BackupFiles.backup(
+                        context = context,
+                        out = tmp,
+                        logicalJson = logical,
+                        // versionCode, not longVersionCode: minSdk is 26 and longVersionCode only
+                        // exists from 28, where calling it would throw on an older phone.
+                        versionCode = info.versionCode,
+                        versionName = info.versionName ?: "",
+                    )
                     context.contentResolver.openOutputStream(uri)?.use { out ->
                         tmp.inputStream().use { it.copyTo(out) }
                     } ?: return@withContext "مقدرتش أكتب الملف في المكان اللي اخترته."
@@ -160,15 +171,16 @@ class MemoryViewModel : ViewModel() {
         viewModelScope.launch {
             val message = withContext(Dispatchers.IO) {
                 try {
-                    val ok = context.contentResolver.openInputStream(uri)?.use { input ->
+                    // stage() checks the file itself: a photo, or a backup from a newer build, is
+                    // refused here with its reason instead of being accepted and refused on the
+                    // next launch.
+                    val problem = context.contentResolver.openInputStream(uri)?.use { input ->
                         PendingRestore.stage(context, input)
-                    } ?: false
-                    if (ok) {
+                    } ?: "مقدرتش أفتح الملف ده. مغيرتش حاجة."
+                    problem ?: (
                         "النسخة اتقبلت. هتترجع أول ما تقفل التطبيق وتفتحه تاني — مش دلوقتي، " +
                             "عشان قواعد البيانات مفتوحة."
-                    } else {
-                        "مقدرتش أقرا الملف ده. مغيرتش حاجة."
-                    }
+                        )
                 } catch (e: Exception) {
                     "مقدرتش أقرا الملف ده: ${e.message}. مغيرتش حاجة."
                 }

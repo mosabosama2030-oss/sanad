@@ -22,6 +22,12 @@ data class DialogueState(
     val slots: MutableMap<String, SlotValue> = mutableMapOf(),
     var lastReplyText: String? = null,
     val lastRender: MutableMap<String, String> = mutableMapOf(),
+    /**
+     * What the last few turns were. It lives here so a conversation is one object: the engine
+     * reads it, the context rules read it, and a caller that keeps a DialogueState keeps the
+     * thread. It changes nothing unless a ContextRules is passed to the engine.
+     */
+    val context: CtxState = CtxState(),
 )
 
 enum class ReplyKind { ANSWER, CLARIFY, FALLBACK, ASK_SLOT }
@@ -72,6 +78,11 @@ class SanadEngine(
     private val facts: Map<String, Double> = emptyMap(),
     /** His notes. Null means a recall question asks instead of pretending it found nothing. */
     private val search: MessageSearch? = null,
+    /**
+     * The context layer, off by default. Null means the pipeline is exactly the one that shipped:
+     * no rule is evaluated, no state is read, no reply changes. Pass ContextRules to turn it on.
+     */
+    private val contextRules: ContextRules? = null,
 ) {
 
     constructor(context: Context) : this(CorpusLoader.load(context), null, FactsLoader.load(context), null)
@@ -113,6 +124,55 @@ class SanadEngine(
                     else -> ReplyKind.ANSWER
                 }
             return Answer(Reply(m.text, "math_brain", kind, 1.0, "math"), "math", null, trace)
+        }
+
+        // ---- context layer: what this message means given the one before it
+        if (contextRules != null) {
+            val cs = state.context
+            cs.turn += 1
+            cs.lastIntentId = state.lastIntentId
+            cs.pendingSlot = state.pendingSlot
+            // What the last reply was, inferred from what the state kept: a pending slot means the
+            // engine asked for it, a last reply without one means it answered, neither means the
+            // fallback asked him to rephrase.
+            cs.lastReplyKind = when {
+                state.pendingSlot != null && state.lastReplyText != null -> "ASK_SLOT"
+                state.lastReplyText != null -> "ANSWER"
+                else -> "none"
+            }
+            cs.lastRender.clear()
+            cs.lastRender.putAll(state.lastRender)
+            cs.prevWasFragment = cs.lastText?.let { contextRules.looksFragment(it) } ?: false
+            cs.prevWasQuestion = cs.lastText?.let { contextRules.looksQuestion(it) } ?: false
+            cs.lastText = text
+            val decision = contextRules.decide(text, cs, now.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli())
+            trace.add(TraceStep("context", "${decision.action.name} ${decision.ruleId}"))
+
+            val askText = decision.ask ?: "وضّحلي أكتر؟"
+            when (decision.action) {
+                CtxAction.PASS -> Unit
+                CtxAction.ASK, CtxAction.REASK_SLOT, CtxAction.ASK_AFTER_GRACE ->
+                    return Answer(Reply(askText, state.lastIntentId, ReplyKind.CLARIFY, 1.0, "context"), null, null, trace)
+                CtxAction.REPEAT_LAST, CtxAction.CONFIRM_LAST -> {
+                    val last = state.lastReplyText
+                    if (last != null) return Answer(Reply(last, state.lastIntentId, ReplyKind.ANSWER, 1.0, "context"), null, null, trace)
+                }
+                CtxAction.RESOLVE_LAST, CtxAction.EXPLAIN_COMPUTE, CtxAction.EXPAND_DETAIL, CtxAction.SIMPLIFY_LAST -> {
+                    val id = state.lastIntentId
+                    val pinned = id?.let { i -> domains.firstNotNullOfOrNull { d -> d.intents.firstOrNull { it.id == i }?.let { d to it } } }
+                    if (pinned != null) {
+                        trace.add(TraceStep("context", "pinned ${pinned.second.id}"))
+                        val (reply, _) = within(pinned.first.corpus, pinned.first, MatchResult(pinned.second, 1.0, "context"), text, state, norm, now, trace)
+                        return Answer(reply, pinned.first.name, reply.intentId, trace)
+                    }
+                }
+                CtxAction.CLEAR_AND_ROUTE -> {
+                    state.pendingSlot = null
+                    state.lastIntentId = null
+                    trace.add(TraceStep("context", "cleared, routing"))
+                }
+                else -> trace.add(TraceStep("context", "${decision.action.name} not wired yet, routing normally"))
+            }
         }
 
         // ---- stage 1: which domain

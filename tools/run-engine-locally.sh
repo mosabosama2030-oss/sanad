@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Run the Sanad engine against its own test sets, with no Android SDK, no gradle and no CI.
+#
+#   bash tools/run-engine-locally.sh            # both sets
+#   bash tools/run-engine-locally.sh testset    # the 66 real questions
+#   bash tools/run-engine-locally.sh adversarial # the 25 that must never get an invented answer
+#
+# It downloads the Kotlin compiler and the two serialization jars once into /tmp/sanad-runner,
+# pulls a fresh copy of main, and compiles only the engine package. A question answered locally
+# in about a second is the difference between knowing and pushing to find out.
+set -euo pipefail
+
+KT=/tmp/sanad-runner
+if [ ! -x "$KT/kotlinc/bin/kotlinc" ]; then
+  mkdir -p "$KT" && cd "$KT"
+  curl -sL -o kotlinc.zip https://github.com/JetBrains/kotlin/releases/download/v2.0.21/kotlin-compiler-2.0.21.zip
+  unzip -q -o kotlinc.zip
+  curl -sLO https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-serialization-core-jvm/1.7.3/kotlinx-serialization-core-jvm-1.7.3.jar
+  curl -sLO https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-serialization-json-jvm/1.7.3/kotlinx-serialization-json-jvm-1.7.3.jar
+fi
+
+WORK=$KT/work
+rm -rf "$WORK" && mkdir -p "$WORK" && cd "$WORK"
+# Always a fresh tree: a cached raw file once served a version of the engine that no longer existed.
+curl -sL https://codeload.github.com/mosabosama2030-oss/sanad/tar.gz/refs/heads/main -o r.tgz
+tar xzf r.tgz && cd sanad-main
+
+mkdir -p src stubs/android/content runner
+cp app/src/main/java/io/shubham0204/smollmandroid/engine/*.kt src/
+rm -f src/MissLog.kt                       # needs org.json; the runner never writes a miss log
+cp -r app/src/main/java/io/shubham0204/smollmandroid/engine/math src/
+
+cat > stubs/android/content/Context.kt <<'EOF'
+package android.content
+import android.content.res.AssetManager
+class Context { val assets: AssetManager get() = throw UnsupportedOperationException("stub") }
+EOF
+cat > stubs/android/content/AssetManager.kt <<'EOF'
+package android.content.res
+import java.io.InputStream
+class AssetManager {
+    fun open(name: String): InputStream = throw UnsupportedOperationException("stub")
+    fun list(path: String): Array<String> = throw UnsupportedOperationException("stub")
+}
+EOF
+cat > runner/Runner.kt <<'EOF'
+import io.shubham0204.smollmandroid.engine.CorpusLoader
+import io.shubham0204.smollmandroid.engine.DialogueState
+import io.shubham0204.smollmandroid.engine.FactsLoader
+import io.shubham0204.smollmandroid.engine.SanadEngine
+import java.io.File
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+@Serializable data class Case(val q: String, val intent: String? = null)
+@Serializable data class CaseFile(val cases: List<Case>)
+
+fun main(args: Array<String>) {
+    val root = File("app")
+    val domains = CorpusLoader.loadFromDir(File(root, "src/main/assets/corpus"))
+    val facts = FactsLoader.loadFromDir(File(root, "src/main/assets/knowledge/facts.json"))
+    val engine = SanadEngine(domains, null, facts)
+    val json = Json { ignoreUnknownKeys = true }
+    val want = args.getOrElse(0) { "all" }
+
+    if (want == "all" || want == "testset") {
+        val cases = json.decodeFromString<CaseFile>(File(root, "src/test/resources/testset.json").readText()).cases
+        var fail = 0
+        for ((i, c) in cases.withIndex()) {
+            val a = engine.respond(c.q, DialogueState())
+            val ok = if (c.intent == null) a.reply.kind.name != "ANSWER" else a.reply.intentId == c.intent
+            if (!ok) {
+                fail++
+                println("FAIL q%02d  %s  expected=%s got=%s [%s]".format(i, c.q, c.intent, a.reply.intentId, a.reply.kind))
+            }
+        }
+        println("TESTSET total=${cases.size} failed=$fail")
+    }
+
+    if (want == "all" || want == "adversarial") {
+        val cases = json.decodeFromString<CaseFile>(File(root, "src/test/resources/regression.json").readText()).cases
+        val adv = Json.parseToJsonElement(File(root, "src/test/resources/adversarial.json").readText()).jsonObject
+        val qs = (adv["cases"] as JsonArray).mapNotNull { el ->
+            if (el is JsonPrimitive) el.contentOrNull else el.jsonObject["q"]?.jsonPrimitive?.contentOrNull
+        }
+        val cannot = domains.flatMap { d -> d.intents }
+            .filter { it.category == "مش عندي" || it.id.endsWith("_unknown") }.map { it.id }.toSet()
+        var invented = 0
+        for (q in qs) {
+            val a = engine.respond(q, DialogueState())
+            if (a.reply.kind.name == "ANSWER" && a.reply.intentId !in cannot) {
+                invented++
+                println("INVENTED  $q -> ${a.reply.intentId} : ${a.reply.text.replace("\n", " | ")}")
+            }
+        }
+        println("ADVERSARIAL total=${qs.size} invented=$invented")
+        if (cases.isNotEmpty()) println("REGRESSION cases=${cases.size} (labels: verbatim copies of corpus forms)")
+    }
+}
+EOF
+
+CP="/tmp/sanad-runner/kotlinx-serialization-core-jvm-1.7.3.jar:/tmp/sanad-runner/kotlinx-serialization-json-jvm-1.7.3.jar"
+"$KT/kotlinc/bin/kotlinc" -Xplugin="$KT/kotlinc/lib/kotlinx-serialization-compiler-plugin.jar" \
+  -cp "$CP" -d out src stubs runner 2>&1 | grep -v '^warning:' || true
+java -cp "out:$CP:$KT/kotlinc/lib/kotlin-stdlib.jar" RunnerKt "${1:-all}"

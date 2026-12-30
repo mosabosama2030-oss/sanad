@@ -801,30 +801,29 @@ class ChatScreenViewModel(
 
     private fun sendUserQuery(query: String, addMessageToDB: Boolean = true) {
         val chat = uiState.value.chat
-        // Update the 'dateUsed' attribute of the current Chat instance
-        // when a query is sent by the user
+        // One unit: touch the chat, clear it if it is a stateless task, and store the message.
+        // These were three separate writes, so a crash between them left a chat marked as used with
+        // no message in it, or a task still holding the previous turn.
         chat.dateUsed = Date()
-        appDB.updateChat(chat)
-
-        if (chat.isTask) {
-            // If the chat is a 'task', delete all existing messages
-            // to maintain the 'stateless' nature of the task
-            appDB.deleteMessages(chat.id)
-        }
-
-        if (addMessageToDB) {
-            appDB.addUserMessage(chat.id, query)
-        }
+        appDB.beginUserTurn(chat, query, addMessageToDB)
         if (uiState.value.engineMode) {
-            // The corpus engine answers here: deterministic, offline, no model file involved.
-            viewModelScope.launch {
-                val state = dialogueStates.getOrPut(chat.id) { DialogueState() }
-                val answer = withContext(Dispatchers.Default) { sanadEngine.respond(query, state) }
-                appDB.addAssistantMessage(chat.id, answer.reply.text)
-            }
-            return
+            answerWithCorpusEngine(chat, query)
+        } else {
+            answerWithModel(chat, query)
         }
+    }
 
+    /** The corpus engine answers here: deterministic, offline, no model file involved. */
+    private fun answerWithCorpusEngine(chat: Chat, query: String) {
+        viewModelScope.launch {
+            val state = dialogueStates.getOrPut(chat.id) { DialogueState() }
+            val answer = withContext(Dispatchers.Default) { sanadEngine.respond(query, state) }
+            appDB.addAssistantMessage(chat.id, answer.reply.text)
+        }
+    }
+
+    /** The model answers here, when a model file is loaded and engine mode is off. */
+    private fun answerWithModel(chat: Chat, query: String) {
         _uiState.update { it.copy(isGeneratingResponse = true, renderedPartialResponse = null) }
         smolLMManager.getResponse(
             query,
@@ -905,8 +904,8 @@ class ChatScreenViewModel(
 
     private fun deleteChat(chat: Chat) {
         stopGeneration()
+        // The chat and its messages go together, children first, in one transaction.
         appDB.deleteChat(chat)
-        appDB.deleteMessages(chat.id)
         switchChat(appDB.loadDefaultChat())
     }
 

@@ -22,8 +22,6 @@ import android.widget.Toast
 import io.shubham0204.smollmandroid.data.AppDB
 import io.shubham0204.smollmandroid.data.Chat
 import io.shubham0204.smollmandroid.data.dto.ImportExportChatDTO
-import io.shubham0204.smollmandroid.data.dto.toChat
-import io.shubham0204.smollmandroid.data.dto.toChatMessage
 import io.shubham0204.smollmandroid.data.dto.toImportExportChatDTO
 import io.shubham0204.smollmandroid.data.dto.toImportExportChatMessageDTO
 import kotlinx.coroutines.Dispatchers
@@ -106,12 +104,9 @@ class ImportExportChatService(
                 return@withContext false to null
             }
 
-            val importedChat = appDB.addChat(importedChatDTO.toChat())
-            importedChatDTO.messages
-                .map { it.toChatMessage(importedChat.id) }
-                .let { messages ->
-                    appDB.addMessages(messages)
-                }
+            // The chat and its messages land together or not at all, and the chat keeps the dates it
+            // was exported with. A folder that no longer exists is dropped rather than left dangling.
+            val importedChat = appDB.importChat(importedChatDTO, appDB::folderExists)
 
             showToastMessage("Chat imported from file")
             return@withContext true to importedChat

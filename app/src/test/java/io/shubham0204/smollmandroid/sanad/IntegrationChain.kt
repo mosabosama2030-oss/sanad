@@ -49,8 +49,16 @@ object IntegrationChain {
 
         fun ask(text: String): String? = memory.handle(1L, text)?.text
 
-        fun liveNumber(): Double? =
-            store.factsLive().firstNotNullOfOrNull { store.liveVersion(it.key)?.valueNum }
+        /**
+         * One fact's live value, by key.
+         *
+         * An assertion that reads "some live number in the store" passes on the wrong fact: the
+         * store also holds whatever else he said, and firstNotNullOfOrNull picks whichever row
+         * comes first.
+         */
+        fun number(key: String): Double? = store.liveVersion(key)?.valueNum
+
+        fun numbers(): List<Double> = store.factsLive().mapNotNull { store.liveVersion(it.key)?.valueNum }
     }
 
     fun run(corpus: File): List<Link> {
@@ -79,8 +87,8 @@ object IntegrationChain {
         link("المعلومة بقت حقيقة مقروءة بالرقم") {
             val rig = Rig(corpus)
             rig.say("الورشة قالت الصيانة ٤٥٠ جنيه النهاردة")
-            val n = rig.liveNumber()
-            (n == 450.0) to "live numeric fact = $n, live facts = ${rig.store.factsLive().map { it.key }}"
+            val numbers = rig.numbers()
+            (numbers == listOf(450.0)) to "live numbers = $numbers, live facts = ${rig.store.factsLive().map { it.key }}"
         }
 
         // 3. question -> router -> the right brain
@@ -126,8 +134,8 @@ object IntegrationChain {
             val day = rig.today.toString()
             val summary = TimePack().summaryOf("day", day, rig.store, rig.today)
             val text = summary?.text ?: ""
-            val fact = rig.liveNumber()
-            (text.isNotEmpty() && fact == 450.0) to "summary=${text.take(120)} fact=$fact"
+            val numbers = rig.numbers()
+            (text.isNotEmpty() && numbers.contains(450.0)) to "summary=${text.take(120)} numbers=$numbers"
         }
 
         // 8. long context: a fact stated early is answerable a week later, with its date
@@ -162,28 +170,35 @@ object IntegrationChain {
         val rig = Rig(corpus)
         val statedOn = rig.today
 
+        // The rent is named in both steps on purpose. His numbers carry two rents, one per shift and
+        // one for the full day, and the app must not choose between them without the word that tells
+        // them apart: «إيجار العربية ٣٢٠ جنيه» on its own is answered with «أنهي واحد؟», not with a new
+        // value, and «الإيجار» alone is a category word, so it asks which rent and writes nothing.
         link("قال رقم فاتسجل") {
-            val r = rig.say("إيجار العربية ٣٠٠ جنيه في اليوم")
-            (r.stored && rig.liveNumber() == 300.0) to "live=${rig.liveNumber()}"
+            val r = rig.say("إيجار العربية في الشيفت ٣٠٠ جنيه")
+            (r.stored && rig.number("work.car_rent_per_shift") == 300.0) to
+                "live=${rig.number("work.car_rent_per_shift")}"
         }
         link("قال رقم تاني فاتسأل قبل ما يغيّر، وجوابه غيّر القيمة") {
-            val r = rig.say("لا، الإيجار بقى ٣٢٠ جنيه")
+            val r = rig.say("لا، إيجار العربية في الشيفت بقى ٣٢٠ جنيه")
             val asked = r.contradiction != null || r.asked.isNotEmpty()
-            val before = rig.liveNumber()
+            val before = rig.number("work.car_rent_per_shift")
             val answer = rig.memory.applyAnswer(1L, "الجديد")
-            val after = rig.liveNumber()
-            val versions = rig.store.factsLive().sumOf { rig.store.versions(it.key).size }
+            val after = rig.number("work.car_rent_per_shift")
+            // Versions of THIS key. Summing versions across live facts was satisfied by two unrelated
+            // facts with one version each, which is exactly the defect this scenario exists to catch.
+            val versions = rig.store.versions("work.car_rent_per_shift").size
             (asked && before == 300.0 && after == 320.0 && versions >= 2) to
                 "asked=$asked live before=$before after=$after versions=$versions answer=$answer"
         }
         link("حقيقة تانية وهو بيعدي") {
             rig.say("والبنزين ٩٢ جنيه النهاردة")
-            val numbers = rig.store.factsLive().mapNotNull { rig.store.liveVersion(it.key)?.valueNum }
+            val numbers = rig.numbers()
             (numbers.contains(92.0) && numbers.contains(320.0)) to "live numbers=$numbers"
         }
         link("سؤال محتاج الاتنين") {
             rig.say("الصيانة ٤٥٠ جنيه")
-            val total = rig.store.factsLive().mapNotNull { rig.store.liveVersion(it.key)?.valueNum }.sumOf { it }
+            val total = rig.numbers().sumOf { it }
             (total >= 320.0 + 92.0) to "sum of live facts=$total"
         }
         link("رجع بعد أسبوع فالسؤال عن الأول لسه متجاوب بالرقم الصح والتاريخ") {

@@ -208,7 +208,12 @@ object Text {
 
     val VERB_GLUE: Set<String> =
         setOf("بقى", "بقت", "بقي", "صار", "اصبح", "أصبح", "هو", "هي", "دلوقتي", "حاليا", "حالياً", "كده",
-            "يعني", "تقريبا", "تقريباً", "حوالي", "بس", "بقي", "طلع", "بقت", "وصل", "دفعت", "حولت", "خليت")
+            "يعني", "تقريبا", "تقريباً", "حوالي", "بس", "بقي", "طلع", "بقت", "وصل", "دفعت", "حولت", "خليت",
+            // Speech verbs: «الورشة قالت الصيانة ٤٥٠ جنيه» is about the maintenance, and قالت is who
+            // told him, not part of the subject. Without these the subject run grows to three words
+            // and a perfectly clear number is refused as a long clause.
+            "قال", "قالت", "قلت", "قالو", "قالوا", "بيقول", "بتقول", "يقول", "تقول", "حكالي", "حكتلي",
+            "خبرني", "خبرتني", "اكد", "أكد", "اكدت", "أكدت", "ذكر", "ذكرت", "صرح", "عرفت", "سمعت")
 
     /** «بمراتي» -> «مراتي»: the attached preposition hides a name from a token match. */
     fun stripPrefix(word: String): String {

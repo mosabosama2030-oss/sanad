@@ -132,18 +132,22 @@ class Capture(
 
             if (userMessage) {
                 promo(span.text, ts, now, said, asked)
-                for (x in extractor.extract(seg)) {
-                    when (x) {
-                        is Extraction.Typed -> {
-                            val (fact, conflict) = applyTyped(x, seg, day)
-                            if (fact != null) facts.add(fact)
-                            if (conflict != null && contradiction == null) contradiction = conflict
-                            if (conflict != null) asked.add(Contradictions.question(conflict))
+                if (isConfirmation(span.text)) {
+                    // He answered «أيوه» to a question that named a subject: bind that note. Reading
+                    // the word as a sentence of its own would throw the number away with the question.
+                    val bound = bindPendingNote(seg, day, said, asked)
+                    if (bound != null) facts.add(bound)
+                } else {
+                    for (x in extractor.extract(seg)) {
+                        when (x) {
+                            is Extraction.Typed -> {
+                                val (fact, conflict) = applyTyped(x, seg, day)
+                                if (fact != null) facts.add(fact)
+                                if (conflict != null && contradiction == null) contradiction = conflict
+                                if (conflict != null) asked.add(Contradictions.question(conflict))
+                            }
+                            is Extraction.Ask -> asked.add(askText(x))
                         }
-                        is Extraction.Ask -> asked.add(
-                            "«${Text.arabic(fmtNum(x.value))}» ${if (x.unit.isEmpty()) "" else x.unit} — بتاعة إيه؟ " +
-                                "مش هحسبها قبل ما تقولي الرقم ده بيخص إيه.",
-                        )
                     }
                 }
                 if (facts.isNotEmpty()) {
@@ -313,6 +317,63 @@ class Capture(
         return FactExtractor(known, units)
     }
 
+    /**
+     * The question a number gets when it cannot be typed.
+     *
+     * It names the subject it saw, because that is the difference between a question he can answer in
+     * one word and an interrogation. When the word it saw is only a category («الإيجار»), there is
+     * nothing to confirm, so it asks which thing he means instead of offering «أيوه».
+     */
+    private fun askText(x: Extraction.Ask): String {
+        val amount = "«${Text.arabic(fmtNum(x.value))}» ${x.unit}".trim()
+        val guess = x.guess.trim()
+        return when {
+            x.why == Extraction.Ask.WHY_AMBIGUOUS && x.options.isNotEmpty() ->
+                "$amount، أنهي واحد؟ " + x.options.joinToString(" ولا ") + "؟ قولي أنهي واحد وأنا أسجله."
+            x.why == Extraction.Ask.WHY_GENERIC && guess.isNotEmpty() ->
+                "$amount على «$guess»: $guess إيه بالظبط؟ قولي الرقم ده بيخص إيه وأنا أسجله."
+            guess.isNotEmpty() ->
+                "$amount، تقصد «$guess»؟ قول «أيوه» وأنا أسجلها، أو قولي الرقم ده بيخص إيه."
+            else ->
+                "$amount — بتاعة إيه؟ مش هحسبها قبل ما تقولي الرقم ده بيخص إيه."
+        }
+    }
+
+    private fun isConfirmation(text: String): Boolean {
+        val words = Text.words(text)
+        return words.isNotEmpty() && words.size <= 3 && words.all { it in CONFIRM_WORDS }
+    }
+
+    /**
+     * «أيوه» binds the note the app just asked about, and only that one: the message immediately
+     * before it in the same chat, still carrying a number that never became a fact. If he said
+     * anything else in between, the question is off the table and nothing is written.
+     */
+    // tx-inherited: captureIn opens the transaction and calls this
+    private fun bindPendingNote(
+        confirmation: Segment,
+        day: String,
+        said: MutableList<String>,
+        asked: MutableList<String>,
+    ): Fact? {
+        val others =
+            store.recentSegments(20, confirmation.chatId)
+                .filter { it.messageUid != confirmation.messageUid && it.userMessage }
+        val lastUid = others.firstOrNull()?.messageUid ?: return null
+        val extractor = buildExtractor()
+        val note = others.filter { it.messageUid == lastUid }.firstOrNull { extractor.lenient(it) != null } ?: return null
+        // A note is only pending if reading it the normal way typed nothing. Otherwise it already
+        // became a fact when he said it, and «أيوه» would write the same sentence a second time
+        // under a second key, which is how one sentence became two facts the first time I tried this.
+        if (extractor.extract(note).any { it is Extraction.Typed }) return null
+        val x = extractor.lenient(note) ?: return null
+        if (store.versions(x.key).any { it.sourceSegmentId == note.id }) return null
+        val (fact, conflict) = applyTyped(x, note, day)
+        if (conflict != null) asked.add(Contradictions.question(conflict))
+        if (fact != null) said.add("سجلتها: ${x.subject} ${Text.arabic(x.valueText)} ${x.unit}".trim())
+        return fact
+    }
+
     private fun fmtNum(v: Double): String =
         if (v == Math.floor(v) && !v.isInfinite()) v.toLong().toString() else v.toString()
 
@@ -332,6 +393,13 @@ class Capture(
     }
 
     companion object {
+        /** Words that answer a yes or no question and nothing else. */
+        private val CONFIRM_WORDS: Set<String> =
+            setOf(
+                "ايوه", "ايوة", "ايوا", "أيوه", "أيوة", "أيوا", "صح", "تمام", "مظبوط", "ظبط", "بالظبط",
+                "اكيد", "أكيد", "كده", "ايوه صح", "ماشي",
+            )
+
         private val QUESTION_WORDS =
             setOf("ايه", "إيه", "كام", "امتي", "امتى", "فين", "مين", "ليه", "ازاي", "إزاي", "هل", "هو", "هي",
                 "عايز", "ينفع", "ممكن", "قد", "أنهي", "انهي", "كام؟")

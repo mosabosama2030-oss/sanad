@@ -20,7 +20,22 @@ sealed class Extraction {
     ) : Extraction()
 
     /** A number we will not type: we keep the note and ask what it belongs to. */
-    data class Ask(val value: Double, val unit: String, val guess: String, val why: String) : Extraction()
+    data class Ask(
+        val value: Double,
+        val unit: String,
+        val guess: String,
+        val why: String,
+        /** For an ambiguous subject: the subjects it could be, named so the question can offer them. */
+        val options: List<String> = emptyList(),
+    ) : Extraction() {
+        companion object {
+            const val WHY_GENERIC = "موضوع عام مش كفاية"
+            const val WHY_NO_SUBJECT = "رقم من غير موضوع"
+            const val WHY_NO_UNIT = "رقم من غير وحدة"
+            const val WHY_LONG = "موضوع طويل ومش معروف"
+            const val WHY_AMBIGUOUS = "أكتر من موضوع"
+        }
+    }
 }
 
 class FactExtractor(known: List<Pair<String, String>>, private val units: Map<String, String>) {
@@ -34,9 +49,39 @@ class FactExtractor(known: List<Pair<String, String>>, private val units: Map<St
             "ايجار", "سعر", "مصاريف", "تكلفه", "عموله", "بونص", "قيمه", "مبلغ", "عدد", "اجمالي", "صافي",
         )
 
-    /** normalised subject -> fact key, from the facts already in the store and from the seed. */
-    private val knownSubjects: List<Pair<String, String>> =
-        known.map { Text.normalise(it.first) to it.second }.distinctBy { it.first + "|" + it.second }
+    /** One known subject: the fact key it points at, and the content words that name it. */
+    private class KnownSubject(val key: String, val words: List<String>) {
+        val wordSet: Set<String> = words.toSet()
+    }
+
+    /**
+     * The subjects already on file, from the store and from the seed.
+     *
+     * A candidate is matched on the words in front of the number, and when two subjects both fit,
+     * the word that tells them apart decides. A shared word decides nothing: «إيجار العربية» fits
+     * both the shift rent and the day rent, so with neither الشيفت nor اليوم in the sentence the
+     * honest answer is to ask, not to pick the shorter subject.
+     */
+    /**
+     * An archived value («... القيمة القديمة», key ending in .old) is history, not a subject he can
+     * state a new value for. Leaving it in the candidate list made every sentence about the live
+     * subject ambiguous with its own past, which is how «البنزين بقى ٣٢٠» stopped being a correction.
+     */
+    private val usable: List<Pair<String, String>> = known.filterNot { it.second.endsWith(".old") }
+
+    private val knownSubjects: List<KnownSubject> =
+        usable
+            .map { KnownSubject(it.second, Text.contentWords(Text.normalise(it.first))) }
+            .filter { it.words.isNotEmpty() }
+            .distinctBy { it.key + "|" + it.words.joinToString(" ") }
+
+    /** The whole subject phrase as it is written on file, for the exact-match path. */
+    private val knownByPhrase: Map<String, String> =
+        usable.map { Text.normalise(it.first) to it.second }.distinctBy { it.first }.toMap()
+
+    /** How a matched subject is shown: the phrase the seed or the store already uses. */
+    private val phraseOfKey: Map<String, String> =
+        usable.map { it.second to Text.normalise(it.first) }.distinctBy { it.first }.toMap()
 
     fun extract(segment: Segment): List<Extraction> {
         if (segment.isQuestion) return emptyList()
@@ -72,54 +117,70 @@ class FactExtractor(known: List<Pair<String, String>>, private val units: Map<St
                 subjWords.add(w)
             }
             // The subject is the nearest words, not every word since the last number: «أنا في المعادي
-            // النهاردة والبنزين» must still find البنزين. Longest suffix that matches a known subject wins.
-            var subjectRaw = subjWords.takeLast(4).joinToString(" ")
-            var knownKey: String? = null
-            for (k in minOf(4, subjWords.size) downTo 1) {
-                val candidate = subjWords.takeLast(k).joinToString(" ")
-                val hit = matchKnown(candidate)
-                if (hit != null) {
-                    knownKey = hit
-                    subjectRaw = candidate
-                    break
-                }
-            }
+            // النهاردة والبنزين» must still find البنزين. The clause is what the match is judged on,
+            // because the word that tells two subjects apart often comes after the number:
+            // «إيجار العربية ٣٠٠ جنيه في اليوم» is the day rent, not the shift rent.
+            val clauseStart = if (from < toks.size) toks[from].start else 0
+            val clauseEnd =
+                toks.firstOrNull { it.start > t.end && (Text.parseNumber(it.norm) != null || Text.numberWord(it.norm) != null) }
+                    ?.start ?: raw.length
+            val clauseWords = Text.contentWords(Text.normalise(raw.substring(clauseStart, clauseEnd))).toSet()
+            val subjectRaw = subjWords.takeLast(4).joinToString(" ")
+            val match = matchKnown(subjectRaw, clauseWords)
             lastNumberEnd = t.end
+            if (match is Match.Ambiguous) {
+                // Two subjects fit and the sentence does not say which: asking is the only honest
+                // answer. Falling through to "a short run becomes a new subject" here would put a
+                // second current value next to the real one, which is the defect this replaces.
+                out.add(Extraction.Ask(value, unit, "", Extraction.Ask.WHY_AMBIGUOUS, match.options))
+                continue
+            }
+            val knownKey = (match as? Match.One)?.key
 
             // A bare number on a generic word («الرحلة ٣٥») is not a fact about a subject we know:
             // it is a number we cannot place, so it stays a note and he is asked.
             if (knownKey != null && unit.isEmpty() && subjectRaw.isNotEmpty()) {
                 val words = Text.contentWords(Text.normalise(subjectRaw)).toSet()
                 if (words.isNotEmpty() && words.all { it in GENERIC_SUBJECT_WORDS }) {
-                    out.add(Extraction.Ask(value, "", displaySubject(subjectRaw), "موضوع عام مش كفاية"))
+                    out.add(Extraction.Ask(value, "", displaySubject(subjectRaw), Extraction.Ask.WHY_GENERIC))
                     continue
                 }
             }
 
             val valueText = fmt(value)
             if (knownKey != null) {
-                val canonical = knownSubjects.first { it.second == knownKey }.first
+                val canonical = phraseOfKey[knownKey] ?: subjectRaw
                 val u = unit.ifEmpty { units[knownKey] ?: "" }
                 out.add(Extraction.Typed(knownKey, displaySubject(canonical), value, valueText, u, segment.topic, 0.95))
                 continue
             }
             if (subjectRaw.isEmpty()) {
-                out.add(Extraction.Ask(value, unit, "", "رقم من غير موضوع"))
+                out.add(Extraction.Ask(value, unit, "", Extraction.Ask.WHY_NO_SUBJECT))
+                continue
+            }
+            // A category word is never a subject of its own: «الإيجار ٣٢٠ جنيه» must not create a fact
+            // called إيجار. Such a fact sits next to the real rent, answers the next question about
+            // rent at full confidence, and quietly gives him a second current value for the same money.
+            val candidateWords = Text.contentWords(Text.normalise(subjectRaw)).toSet()
+            if (candidateWords.isNotEmpty() && candidateWords.all { it in GENERIC_SUBJECT_WORDS }) {
+                out.add(Extraction.Ask(value, unit, displaySubject(subjectRaw), Extraction.Ask.WHY_GENERIC))
                 continue
             }
             if (unit.isEmpty()) {
-                out.add(Extraction.Ask(value, "", displaySubject(subjectRaw), "رقم من غير وحدة"))
+                out.add(Extraction.Ask(value, "", displaySubject(subjectRaw), Extraction.Ask.WHY_NO_UNIT))
                 continue
             }
             // Nothing matched. A short run can become a new subject; a clause cannot — truncating
             // it would invent a subject with the identifying word dropped, so it is asked instead.
             if (subjWords.size > 2) {
-                out.add(Extraction.Ask(value, unit, subjWords.joinToString(" "), "موضوع طويل ومش معروف"))
+                // The guess is the word nearest the number, because that is the word «أيوه» will bind
+                // and the word the question has to name. A whole clause in a question is unanswerable.
+                out.add(Extraction.Ask(value, unit, subjWords.last(), Extraction.Ask.WHY_LONG))
                 continue
             }
-            subjectRaw = subjWords.joinToString(" ")
-            val key = segment.topic + "." + Text.slug(subjectRaw)
-            out.add(Extraction.Typed(key, displaySubject(subjectRaw), value, valueText, unit, segment.topic, 0.8))
+            val fresh = subjWords.joinToString(" ")
+            val key = segment.topic + "." + Text.slug(fresh)
+            out.add(Extraction.Typed(key, displaySubject(fresh), value, valueText, unit, segment.topic, 0.8))
         }
         return out
     }
@@ -129,44 +190,112 @@ class FactExtractor(known: List<Pair<String, String>>, private val units: Map<St
      *
      * Every contiguous window of one to four words is tried, so a known subject at the front of a
      * phrase is found as readily as one at the end. Two matched words are enough. A single word is
-     * only enough when it is the HEAD of the known subject — its first content word — and not a
+     * only enough when it is the HEAD of the known subject, its first content word, and not a
      * generic word: «المشوار» must not bind to «سعر المشوار في Uber», because binding to the wrong
      * known subject silently supersedes a real value, which is worse than asking.
+     *
+     * When two subjects fit equally well, the word that tells them apart decides between them, and a
+     * shared word decides nothing. «إيجار العربية» alone fits both rents, so it returns null and he
+     * is asked which one he means; «إيجار العربية في الشيفت» carries the distinguishing word and binds.
      */
-    private fun matchKnown(run: String): String? {
-        if (run.isEmpty()) return null
-        val windows = ArrayList<String>()
+    private sealed class Match {
+        class One(val key: String) : Match()
+
+        object None : Match()
+
+        class Ambiguous(val options: List<String>) : Match()
+    }
+
+    private fun matchKnown(run: String, clauseWords: Set<String>): Match {
+        if (run.isEmpty()) return Match.None
+        knownByPhrase[Text.normalise(run)]?.let { return Match.One(it) }
+
         val words = run.split(' ').filter { it.isNotEmpty() }
+        val windows = ArrayList<String>()
         for (size in minOf(4, words.size) downTo 1) {
             for (startIdx in 0..(words.size - size)) {
                 windows.add(words.subList(startIdx, startIdx + size).joinToString(" "))
             }
         }
-        val n = Text.normalise(run)
-        knownSubjects.firstOrNull { it.first == n }?.let { return it.second }
-        val runWords = Text.contentWords(n).size
 
-        var best: Triple<String, Int, Int>? = null // key, overlap, subject size
+        // key -> the best evidence for it: how many words matched, and how much of its name the sentence says
+        class Cand(val key: String, val overlap: Int, val coverage: Int)
+        val byKey = LinkedHashMap<String, Cand>()
         for (window in windows) {
             val a = Text.contentWords(Text.normalise(window)).toSet()
             if (a.isEmpty()) continue
-            for ((subj, key) in knownSubjects) {
-                val bWords = Text.contentWords(Text.normalise(subj))
-                val b = bWords.toSet()
-                if (b.isEmpty()) continue
-                val overlap = a.intersect(b).size
+            for (k in knownSubjects) {
+                val overlap = a.count { it in k.wordSet }
                 if (overlap == 0) continue
-                // One shared word only counts when the run IS that word («البنزين»). A phrase that
-                // merely starts with the head («إيجار الشقة الجديدة») is a different subject, and
-                // binding it would overwrite the rent he actually pays.
-                val allowed = overlap >= 2 ||
-                    (overlap == 1 && a.size == 1 && a.all { it == bWords.firstOrNull() && it !in GENERIC_SUBJECT_WORDS })
+                val allowed =
+                    overlap >= 2 ||
+                        (overlap == 1 && a.size == 1 && a.single() == k.words.first() && a.single() !in GENERIC_SUBJECT_WORDS)
                 if (!allowed) continue
-                val better = best == null || overlap > best!!.second || (overlap == best!!.second && b.size < best!!.third)
-                if (better) best = Triple(key, overlap, b.size)
+                val coverage = k.wordSet.count { it in clauseWords }
+                val c = Cand(k.key, overlap, coverage)
+                val prev = byKey[k.key]
+                if (prev == null || c.overlap > prev.overlap || (c.overlap == prev.overlap && c.coverage > prev.coverage)) {
+                    byKey[k.key] = c
+                }
             }
         }
-        return best?.first
+        if (byKey.isEmpty()) return Match.None
+
+        val all = byKey.values.toList()
+        val bestOverlap = all.maxOf { it.overlap }
+        val top = all.filter { it.overlap == bestOverlap }
+        if (top.size == 1) return Match.One(top[0].key)
+
+        // A word the candidates share decides nothing. The sentence decides only if it says a word
+        // that belongs to one of them and to none of the others.
+        val wordsOf = knownSubjects.groupBy({ it.key }, { it.wordSet }).mapValues { (_, sets) -> sets.flatten().toSet() }
+        val explained =
+            top.filter { c ->
+                val mine = wordsOf[c.key] ?: emptySet()
+                val theirs = top.filter { it.key != c.key }.flatMap { wordsOf[it.key] ?: emptySet() }.toSet()
+                (mine - theirs).any { it in clauseWords }
+            }
+        if (explained.size == 1) return Match.One(explained[0].key)
+        return Match.Ambiguous(top.map { phraseOfKey[it.key] ?: it.key })
+    }
+
+    /**
+     * The same sentence, read the way a person reads it, used only after he answers «أيوه» to a
+     * question that named the subject. It takes the word nearest the number and nothing else, and it
+     * still refuses a category word: «أيوه» confirms what was named, not what it might have meant.
+     */
+    fun lenient(segment: Segment): Extraction.Typed? {
+        if (segment.isQuestion) return null
+        val toks = Text.tokens(segment.text)
+        for (i in toks.indices) {
+            val value = Text.parseNumber(toks[i].norm) ?: Text.numberWord(toks[i].norm) ?: continue
+            if (value < 0 || value > 10_000_000) continue
+            val unit =
+                toks.getOrNull(i + 1)?.let { Text.unitOf(it.norm) }
+                    ?: toks.getOrNull(i - 1)?.let { Text.unitOf(it.norm) }
+                    ?: ""
+            var subject = ""
+            for (j in i - 1 downTo 0) {
+                val w = toks[j].norm
+                if (Text.isNumberToken(w) || Text.unitOf(w) != null) continue
+                if (w in Text.STOP || w in Text.VERB_GLUE || w in Text.LEAD_FILLERS) continue
+                subject = w
+                break
+            }
+            if (subject.isEmpty()) continue
+            val words = Text.contentWords(Text.normalise(subject)).toSet()
+            if (words.isNotEmpty() && words.all { it in GENERIC_SUBJECT_WORDS }) return null
+            return Extraction.Typed(
+                segment.topic + "." + Text.slug(subject),
+                displaySubject(subject),
+                value,
+                fmt(value),
+                unit,
+                segment.topic,
+                0.6,
+            )
+        }
+        return null
     }
 
     private fun displaySubject(norm: String): String = norm

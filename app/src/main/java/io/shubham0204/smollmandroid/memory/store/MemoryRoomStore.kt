@@ -74,6 +74,7 @@ class MemoryRoomStore(
     override fun segmentsWithTag(tag: String, limit: Int): List<Segment> = dao.segmentsWithTag(tag, limit).map { it.toModel() }
     override fun tagsOf(segmentId: Long): List<String> = dao.tagsOf(segmentId)
     override fun segmentsOfMessage(messageUid: String): List<Segment> = dao.segmentsOfMessage(messageUid).map { it.toModel() }
+    override fun segmentsOfChat(chatId: Long, limit: Int): List<Segment> = dao.segmentsOfChat(chatId, limit).map { it.toModel() }
     override fun segmentCount(): Int = dao.segmentCount()
 
     override fun deleteSegments(ids: List<Long>) = transaction {

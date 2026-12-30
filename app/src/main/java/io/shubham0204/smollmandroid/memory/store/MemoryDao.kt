@@ -35,6 +35,7 @@ interface MemoryDao {
     @Query("SELECT s.* FROM segment s INNER JOIN segment_tag t ON t.segmentId = s.id WHERE t.tag = :tag ORDER BY s.ts DESC LIMIT :limit")
     fun segmentsWithTag(tag: String, limit: Int): List<SegmentRow>
     @Query("SELECT * FROM segment WHERE messageUid = :uid ORDER BY ordinal") fun segmentsOfMessage(uid: String): List<SegmentRow>
+    @Query("SELECT * FROM segment WHERE chatId = :chatId ORDER BY ts LIMIT :limit") fun segmentsOfChat(chatId: Long, limit: Int): List<SegmentRow>
     @Query("SELECT COUNT(*) FROM segment") fun segmentCount(): Int
     @Query("DELETE FROM segment WHERE id IN (:ids)") fun deleteSegments(ids: List<Long>)
 

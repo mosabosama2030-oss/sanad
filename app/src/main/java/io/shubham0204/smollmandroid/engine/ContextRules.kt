@@ -63,7 +63,7 @@ data class CtxState(
     var lastQuestionKind: String = "none",
     var pendingSlot: String? = null,
     var pendingSlotAsk: String? = null,
-    val entities: MutableList<String> = mutableListOf(),
+    val entities: MutableList<CtxEntity> = mutableListOf(),
     var lastAnswerSubject: String? = null,
     val topicStack: MutableList<String> = mutableListOf(),
     var lastReplyKind: String = "none",
@@ -78,6 +78,9 @@ data class CtxState(
     val given: MutableMap<String, Any?> = mutableMapOf(),
 )
 
+/** A thing he named, with the gender the corpus gave it. */
+data class CtxEntity(val name: String, val gender: String? = null)
+
 data class CtxDecision(
     val action: CtxAction,
     val ruleId: String,
@@ -87,7 +90,7 @@ data class CtxDecision(
 class ContextRules private constructor(
     private val markers: List<Marker>,
     private val rules: List<Rule>,
-    private val pronouns: List<String>,
+    private val pronouns: Map<String, String?>,
     private val fragmentLexicon: Set<String>,
     private val burstWindowSeconds: Long,
 ) {
@@ -269,7 +272,7 @@ class ContextRules private constructor(
         toks.any { it == "جنيه" || it == "جنية" || it == "ج" } && toks.any { ArabicText.isNumberToken(it) }
 
     private fun isPronoun(norm: String, toks: List<String>): Boolean {
-        val hit = toks.any { it in pronouns }
+        val hit = toks.any { it in pronouns.keys }
         if (!hit) return false
         val content = toks.filter { it !in pronouns && it !in ArabicText.QUESTION && it !in FILLER_WORDS }
         return content.isEmpty()
@@ -333,11 +336,26 @@ class ContextRules private constructor(
         }
     }
 
+    /**
+     * How many things «هو/هي/ده» could point at.
+     *
+     * Gender is a tiebreaker, not proof: Egyptian colloquial does not reliably agree the pronoun
+     * with its noun, so a filter that leaves one candidate decides, and a filter that leaves more
+     * than one means the reference really is ambiguous and we ask. When the filter leaves nothing,
+     * the last intent is the fallback, because a pronoun after an answer almost always means
+     * "that thing we were just talking about".
+     */
     private fun candidateCount(norm: String, toks: List<String>, st: CtxState): String {
-        val n = st.entities.size + (if (st.lastAnswerSubject != null) 1 else 0)
+        val gender = toks.firstNotNullOfOrNull { pronouns[it] }
+        val byGender = if (gender == null || gender == "any") st.entities else st.entities.filter { it.gender == gender }
+        val n = when {
+            gender == null || gender == "any" -> st.entities.size + (if (st.lastAnswerSubject != null) 1 else 0)
+            else -> byGender.size
+        }
         return when {
-            n <= 0 -> "0"
             n == 1 -> "1"
+            n == 0 && st.lastIntentId != null -> "1"
+            n == 0 -> "0"
             else -> "many"
         }
     }
@@ -397,8 +415,13 @@ class ContextRules private constructor(
                 )
             }
 
-            val pronouns = json.parseToJsonElement(referencesJson).jsonObject["pronouns"]!!.jsonArray.flatMap { el ->
-                el.jsonObject["surface"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList()
+            val pronouns = LinkedHashMap<String, String?>()
+            for (el in json.parseToJsonElement(referencesJson).jsonObject["pronouns"]!!.jsonArray) {
+                val o = el.jsonObject
+                val gender = o["gender"]?.jsonPrimitive?.contentOrNull
+                for (surface in o["surface"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList()) {
+                    pronouns[ArabicText.normalise(surface)] = gender
+                }
             }
 
             val ell = json.parseToJsonElement(ellipsisJson).jsonObject

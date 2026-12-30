@@ -37,6 +37,8 @@ data class IntentDef(
     val followups: List<String> = emptyList(),
     val priority: Int = 0,
     val compute: String? = null,
+    /** "messages" means the answer comes from his own notes, through the engine's search seam. */
+    val retrieval: String = "",
 )
 
 @Serializable

@@ -53,9 +53,28 @@ private data class MatchResult(
     val runnerUp: Candidate? = null,
 )
 
-class SanadEngine(private val domains: List<Domain>, private val source: CorpusSource? = null) {
+/** One thing he said before, with the day he said it. What counts as a hit is memory's call. */
+data class MessageHit(val text: String, val date: String)
 
-    constructor(context: Context) : this(CorpusLoader.load(context))
+/**
+ * The only place the engine touches his notes. It asks a question and gets dated answers back; how
+ * they are stored, indexed or ranked is not its business, which is what lets a second store replace
+ * this one later without the engine changing.
+ */
+interface MessageSearch {
+    fun search(query: String, limit: Int = 3): List<MessageHit>
+}
+
+class SanadEngine(
+    private val domains: List<Domain>,
+    private val source: CorpusSource? = null,
+    /** Numbers the compute kinds read by id. Empty means the fact-backed kinds ask instead of guess. */
+    private val facts: Map<String, Double> = emptyMap(),
+    /** His notes. Null means a recall question asks instead of pretending it found nothing. */
+    private val search: MessageSearch? = null,
+) {
+
+    constructor(context: Context) : this(CorpusLoader.load(context), null, FactsLoader.load(context), null)
 
     /** The seam the prebuilt index plugs into: two calls, nothing else. */
     constructor(source: CorpusSource) : this(source.domains(), source)
@@ -172,7 +191,11 @@ class SanadEngine(private val domains: List<Domain>, private val source: CorpusS
             for (form in intent.normForms) {
                 val ft = ArabicText.tokens(form)
                 if (ft.size < 2 || ft.size > qTokens.size) continue
-                if (ft.size.toDouble() / qTokens.size < 0.6) continue
+                // A form that sits inside a longer sentence as a contiguous run is evidence even
+                // when it covers a quarter of it: «انت روبوت ولا انسان» carries «انت روبوت». The
+                // adversarial set is the guard against this becoming a matcher that answers
+                // anything, so the constant only moves with that set measured.
+                if (ft.size.toDouble() / qTokens.size < 0.25) continue
                 var hit = false
                 for (start in 0..(qTokens.size - ft.size)) {
                     if (qTokens.subList(start, start + ft.size) == ft) {
@@ -255,10 +278,14 @@ class SanadEngine(private val domains: List<Domain>, private val source: CorpusS
         // a pending slot only pulls the next turn back when the turn looks like an answer:
         // short, or carrying a value. A full new question must not be hijacked.
         if (state.pendingSlot != null && state.lastIntentId != null) {
+            // Length is a proxy that fails on exactly the questions he asks: «الوقت دلوقتي كام؟»
+            // is three tokens and is a question, not an answer. A turn with a question word in it
+            // is never taken as the answer to a pending slot.
+            val asksSomething = toks.any { it in ArabicText.QUESTION }
             val looksLikeAnswer =
-                toks.size <= 4 ||
-                    Values.parseNumber(text) != null ||
-                    Values.parseTime(text) != null
+                (!asksSomething && toks.size <= 4) ||
+                    Values.parseNumber(norm) != null ||
+                    Values.parseTime(norm) != null
             if (looksLikeAnswer) return corpus.byId[state.lastIntentId]
         }
         val tokens = ArabicText.tokens(norm)
@@ -313,8 +340,10 @@ class SanadEngine(private val domains: List<Domain>, private val source: CorpusS
 
         trace.add(TraceStep("match", "${intent.id} ${fmt(m.score)} (${m.stage})"))
 
+        // A value the message carries replaces what was there. Keeping the first value meant
+        // «لو بدأت ٢ العصر» then «لو بدأت ١٠ الصبح» still computed from 2pm.
         for ((name, value) in extractSlots(text, intent)) {
-            if (!state.slots.containsKey(name)) state.slots[name] = SlotValue(value, "input")
+            state.slots[name] = SlotValue(value, "input")
         }
 
         for (slot in intent.def.slots) {
@@ -339,7 +368,7 @@ class SanadEngine(private val domains: List<Domain>, private val source: CorpusS
         state.lastIntentId = intent.id
         state.lastTopic = intent.category.ifEmpty { intent.id }
         state.pendingSlot = null
-        val vals = renderValues(intent, state, now)
+        val vals = renderValues(intent, state, now, norm)
         state.lastRender.clear()
         state.lastRender.putAll(vals)
         val template = pickVariant(intent.def.replies, norm + intent.id)
@@ -370,7 +399,7 @@ class SanadEngine(private val domains: List<Domain>, private val source: CorpusS
 
         for (slot in intent.def.slots) {
             if (slot.type == "time" && !out.containsKey(slot.name)) {
-                Values.parseTime(text)?.let { t ->
+                Values.parseTime(norm)?.let { t ->
                     out[slot.name] = t
                     numbers.firstOrNull { it.first !in used }?.let { used.add(it.first) }
                 }
@@ -408,7 +437,12 @@ class SanadEngine(private val domains: List<Domain>, private val source: CorpusS
         return s
     }
 
-    private fun renderValues(intent: Intent, state: DialogueState, now: LocalDateTime): Map<String, String> {
+    private fun renderValues(
+        intent: Intent,
+        state: DialogueState,
+        now: LocalDateTime,
+        norm: String = "",
+    ): Map<String, String> {
         val vals = LinkedHashMap<String, String>()
         for ((k, entry) in state.slots) {
             vals[k] = when (val v = entry.value) {
@@ -428,14 +462,30 @@ class SanadEngine(private val domains: List<Domain>, private val source: CorpusS
                 if (v is Double) numeric[k] = v
             }
             if (intent.def.slots.all { numeric.containsKey(it.name) }) {
-                runCatching { Values.compute(intent.def.compute, numeric, now) }.getOrNull()?.let { vals.putAll(it) }
+                runCatching { Values.compute(intent.def.compute, numeric, now, facts) }.getOrNull()?.let { vals.putAll(it) }
             }
         }
         val replies = intent.def.replies.joinToString(" ")
-        if ("{clock}" in replies) vals["clock"] = Values.fmtTime(now.hour * 60 + now.minute)
-        if ("{date}" in replies) vals["date"] = Values.isoDate(now)
-        if ("{weekday}" in replies) vals["weekday"] = Values.weekdayName(now.toLocalDate())
+        // Only fill these when the compute did not already answer them. «بكرة {date}» asked for
+        // tomorrow and was given today, because this overwrote what date_tomorrow had just computed
+        // — a wrong number that passes the governor because it looks grounded. A declared compute
+        // always wins over a default fill.
+        if ("{clock}" in replies && !vals.containsKey("clock")) vals["clock"] = Values.fmtTime(now.hour * 60 + now.minute)
+        if ("{date}" in replies && !vals.containsKey("date")) vals["date"] = Values.isoDate(now)
+        if ("{weekday}" in replies && !vals.containsKey("weekday")) vals["weekday"] = Values.weekdayName(now.toLocalDate())
         if ("{last_reply}" in replies) vals["last_reply"] = state.lastReplyText ?: "مفيش رد قبل كده."
+        // The recall intents: the trigger words are the question's own forms, so what is left of the
+        // sentence after removing them is what to search for. No search seam means no hit, and the
+        // reply says so rather than pretending.
+        if (intent.def.retrieval == "messages") {
+            val trigger = intent.contentForms.flatten().toSet()
+            val query = ArabicText.tokens(norm).filter { it !in trigger && it !in ArabicText.STOP }.joinToString(" ")
+            val hits = search?.search(query.ifEmpty { norm }, 3) ?: emptyList()
+            vals["query"] = query
+            vals["hits"] = hits.size.toString()
+            vals["hit_text"] =
+                hits.firstOrNull()?.let { "«${it.date}: ${it.text}»" } ?: "مفيش حاجة عندي عن كده"
+        }
         return vals
     }
 

@@ -4,6 +4,8 @@ import android.content.Context
 import kotlin.math.ln
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * The corpus: what Sanad knows, and nothing else.
@@ -35,6 +37,8 @@ data class IntentDef(
     val followups: List<String> = emptyList(),
     val priority: Int = 0,
     val compute: String? = null,
+    /** "messages" means the answer comes from his own notes, through the engine's search seam. */
+    val retrieval: String = "",
 )
 
 @Serializable
@@ -77,7 +81,10 @@ class Domain(val name: String, val topics: List<TopicBrain>) {
 /** Below this, a topic brain may not answer on its own; its domain answers instead. */
 const val MIN_TOPIC_INTENTS = 6
 
-const val ANSWER_MIN = 0.75
+// The band between 0.60 and 0.75 held ten correct matches and no competitor: the highest score any
+// wrong intent reached on a question that should not be answered was 0.55. The gate sits above that
+// ceiling, not above the correct answers.
+const val ANSWER_MIN = 0.60
 const val CLARIFY_MIN = 0.55
 const val MARGIN = 0.08
 const val BRAIN_MARGIN = 0.05
@@ -195,5 +202,58 @@ object CorpusLoader {
             if (topics.isNotEmpty()) domains.add(Domain(domainName, topics))
         }
         return domains
+    }
+}
+
+/**
+ * The reader for the numbers the compute kinds use.
+ *
+ * It reads records, not sentences, and it reads them from wherever the app points it: the packaged
+ * seed asset here, and the live store once the memory package owns it. The engine never learns
+ * where they came from, which is the whole point of the seam.
+ *
+ * Two rules the file itself carries: a superseded record is never current, so it is dropped, and a
+ * record whose value is not a number is never silently turned into one.
+ */
+@Serializable
+data class FactRecord(
+    val id: String = "",
+    val subject: String = "",
+    val value: JsonElement? = null,
+    val unit: String = "",
+    val kind: String = "",
+    val source: String = "",
+    val date_verified: String = "",
+    val review_days: Int = 0,
+    val superseded: Boolean = false,
+)
+
+@Serializable
+data class FactFile(val version: Int = 1, val note: String = "", val facts: List<FactRecord> = emptyList())
+
+object FactsLoader {
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun load(context: Context): Map<String, Double> =
+        runCatching { context.assets.open("knowledge/facts.json").bufferedReader().use { it.readText() } }
+            .getOrNull()
+            ?.let { parse(it) }
+            ?: emptyMap()
+
+    fun loadFromDir(file: java.io.File): Map<String, Double> =
+        runCatching { file.readText() }.getOrNull()?.let { parse(it) } ?: emptyMap()
+
+    fun parse(text: String): Map<String, Double> {
+        val parsed = runCatching { json.decodeFromString<FactFile>(text) }.getOrNull() ?: return emptyMap()
+        val out = LinkedHashMap<String, Double>()
+        for (f in parsed.facts) {
+            if (f.superseded) continue
+            if (f.id.isBlank()) continue
+            val primitive = f.value as? JsonPrimitive ?: continue
+            val number = primitive.content.toDoubleOrNull() ?: continue
+            out[f.id] = number
+        }
+        return out
     }
 }

@@ -29,6 +29,13 @@ object ArabicText {
             "حاجة", "حاجه", "ياريت", "عايز", "عاوز", "محتاج",
         )
 
+    /** Words that make a turn a question. A turn carrying one is never an answer to a slot. */
+    val QUESTION: Set<String> =
+        setOf(
+            "كام", "ايه", "إيه", "ازاي", "إزاي", "امتى", "امتي", "ليه", "ليش", "هل",
+            "فين", "مين", "قد", "بكام", "لكام", "امال", "هو", "هي",
+        )
+
     /** Politeness and address words, stripped only in the filler stage. */
     val FILLERS: Set<String> =
         setOf(
@@ -47,6 +54,12 @@ object ArabicText {
         s = buildString {
             for (ch in s) append(if (ch in ARABIC_INDIC) ('0' + ARABIC_INDIC.indexOf(ch)) else ch)
         }
+        // He writes «تمااام», «ططيب», «سغال». Stretching a letter is how he adds emphasis, so the
+        // repeats are folded before anything looks at the text: a run of three or more collapses
+        // anywhere, and a doubled letter collapses at the start of a word. A double inside a word
+        // («الله») is left alone, because that is spelling, not emphasis.
+        s = s.replace(Regex("([\\u0621-\\u064a])\\1{2,}"), "$1")
+        s = s.replace(Regex("(^|\\s)([\\u0621-\\u064a])\\2"), "$1$2")
         s = ARABIC_PUNCT.replace(s, " ")
         s = PUNCT.replace(s, " ")
         s = SPACES.replace(s, " ")

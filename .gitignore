@@ -11,3 +11,11 @@ local.properties
 .kotlin
 ktlint
 ktlint.bat
+# Signing material never belongs in the tree. The certificate is public and stays in signing/;
+# the private key is a repository secret and is restored for the length of a build only.
+signing/sanad-key.pem
+signing/*-key.pem
+*.jks
+*.keystore
+keystore.p12
+*.p12
